@@ -291,6 +291,10 @@ module Outbox
     # none are, and then the push remote's default branch is the base.
     def configured_bases = settings[:bases]
 
+    # The push remote's branches that new branches are approved back into
+    # (Config::Entry#trunks), by name, in the order configured.
+    def trunks = settings[:trunks]
+
     def upstream_url = remotes[push_remote].to_s
 
     # Whether fetching and pushing need the token.
@@ -303,7 +307,7 @@ module Outbox
     # Remotes no longer listed are removed with their refs, which a fetch
     # would bring back. Returns whether there is anything new to fetch: a
     # remote added or pointed somewhere else.
-    def configure!(push:, remotes:, bases:)
+    def configure!(push:, remotes:, bases:, trunks: [])
       current = self.remotes.dup
       old = push_remote
       if old != push && current.key?(old) && !current.key?(push)
@@ -325,6 +329,10 @@ module Outbox
       unless configured_bases == bases
         git("config", "--unset-all", "outbox.base", ok: [0, 5])
         bases.each { |b| git("config", "--add", "outbox.base", b) }
+      end
+      unless self.trunks == trunks
+        git("config", "--unset-all", "outbox.trunk", ok: [0, 5])
+        trunks.each { |t| git("config", "--add", "outbox.trunk", t) }
       end
       @settings = nil
       fetch_needed
@@ -684,12 +692,15 @@ module Outbox
     end
 
     # What a new branch can be shown against, as "remote/branch": the
-    # configured bases that have been fetched, else upstream's default
-    # branch, if that has.
+    # trunks, then the configured bases, that have been fetched, else
+    # upstream's default branch, if that has. A trunk comes first so that a
+    # branch forked off a commit it shares with another base is shown
+    # against the trunk it would be approved into.
     def bases
-      wanted = configured_bases + ["#{push_remote}/#{default_branch}"]
+      listed = (trunks.map { |t| "#{push_remote}/#{t}" } + configured_bases).uniq
+      wanted = listed + ["#{push_remote}/#{default_branch}"]
       have = git("for-each-ref", "--format=%(refname:lstrip=2)", *wanted.map { |b| "#{REMOTES_PREFIX}#{b}" }).split("\n")
-      found = configured_bases & have
+      found = listed & have
       found.empty? ? wanted.last(1) & have : found
     end
 
@@ -876,21 +887,23 @@ module Outbox
       @settings ||= begin
         push = nil
         bases = []
+        trunks = []
         remotes = {}
-        out = git("config", "-z", "--get-regexp", '^(outbox\.(push|base)|remote\..*\.url)$', ok: [0, 1])
+        out = git("config", "-z", "--get-regexp", '^(outbox\.(push|base|trunk)|remote\..*\.url)$', ok: [0, 1])
         out.split("\0").each do |entry|
           key, value = entry.split("\n", 2)
           value = value.to_s.strip
           case key
           when "outbox.push" then push = value
           when "outbox.base" then bases << value
+          when "outbox.trunk" then trunks << value
           else remotes[key.delete_prefix("remote.").delete_suffix(".url")] = value
           end
         end
         push_set = !push.nil?
         push ||= LEGACY_PUSH
         remotes = { push => remotes[push] }.merge(remotes) if remotes.key?(push)
-        { push:, push_set:, bases:, remotes: }
+        { push:, push_set:, bases:, trunks:, remotes: }
       end
     end
 

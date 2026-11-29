@@ -33,6 +33,9 @@
 #   edit-diff, edit-new, edit-commit, edit-menu, edit-refused, edit-browse
 #             three staged commits on main, for edit.spec.js, one
 #             repository a test.
+#   trunk-rebase, trunk-merge
+#             main is the trunk; a topic branch off it (trunk-merge has two),
+#             and upstream's main moved on since, for actions.spec.js.
 #   live      nothing staged. live.spec.js clones it over HTTP, pushes, and
 #             watches open pages follow.
 require "fileutils"
@@ -267,6 +270,27 @@ def seed(dir)
   git("checkout", "--quiet", "-b", "topic/x", chdir: work)
   commit(work, "Add a topic", "lib/topic.rb" => "TOPIC = 1\n")
   git("push", "--quiet", "origin", "topic/x", chdir: work)
+
+  # For approving into a trunk: a topic branch off main, in a repository
+  # whose trunk is main, and main moved on since without touching its file.
+  # trunk-merge has a second topic branch, for the choice to be remembered.
+  %w[trunk-rebase trunk-merge].each do |name|
+    upstream, up_work = make_upstream(dir, name, "README" => "hello\n")
+    work = add_repo(dir, name, upstream)
+    Outbox::Config.edit(message: "Make main #{name}'s trunk") do |file|
+      Outbox::Git.run("config", "-f", file, "--add", "repo.#{name}.trunk", "main")
+    end
+    Outbox::Config.apply!
+    %w[topic other].each do |branch|
+      next if branch == "other" && name == "trunk-rebase"
+      git("checkout", "--quiet", "-b", branch, "main", chdir: work)
+      commit(work, "Add #{branch}", "#{branch}.txt" => "#{branch}\n")
+      git("push", "--quiet", "origin", branch, chdir: work)
+    end
+    commit(up_work, "Upstream moved on", "up.txt" => "up\n")
+    git("push", "--quiet", "origin", "main", chdir: up_work)
+    Outbox::Repo.find!(name).fetch!
+  end
 
   upstream, = make_upstream(dir, "live", "README" => "hello\n")
   add_repo(dir, "live", upstream)

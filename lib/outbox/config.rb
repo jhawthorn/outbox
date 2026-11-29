@@ -27,6 +27,9 @@ module Outbox
   # is ever deleted here: a staging repo stays until the operator removes it.
   class Config
     NAME = "_config"
+
+    # The [repo] line naming a trunk (Entry#trunks).
+    TRUNK_KEY = "trunk"
     FILE = "outbox.conf"
 
     # Relative to the staging repo, so a data directory can move.
@@ -59,6 +62,16 @@ module Outbox
       # shown against the one it builds on, the first listed on a tie, and
       # without any, against the push remote's default branch.
       #
+      #   [repo "myapp"]
+      #       push = you
+      #       trunk = main
+      #
+      # A trunk (any number) is a branch of the push remote that work comes
+      # back into: a new branch forked off it is approved into it, as a
+      # merge commit or rebased onto it, rather than pushed under its own
+      # name. Each trunk is a base as well. Without one, every branch is
+      # pushed as itself.
+      #
       # Urls are https URLs (the server's OUTBOX_UPSTREAM_TOKEN
       # authenticates them) or local paths. A url without ${name} serves one
       # repository only. upstream = <url> in place of push is the older
@@ -72,12 +85,16 @@ module Outbox
     # remote first, which of them approvals go to, and its bases as
     # "remote/branch".
     class Entry
-      attr_reader :push, :remotes, :bases
+      attr_reader :push, :remotes, :bases, :trunks
 
-      def initialize(push:, remotes:, bases:)
+      # trunks: branches of the push remote that new branches forked off
+      # them are approved back into (Repo#merge!), rather than pushed as
+      # themselves. Empty for a repo that only pushes branches as they are.
+      def initialize(push:, remotes:, bases:, trunks: [])
         @push = push
         @remotes = remotes
         @bases = bases
+        @trunks = trunks
       end
 
       def push_url = remotes.fetch(push)
@@ -170,6 +187,7 @@ module Outbox
       push = vars.fetch("push", []).reject(&:empty?)
       fetch = vars.fetch("fetch", []).reject(&:empty?)
       bases = vars.fetch("base", []).reject(&:empty?)
+      trunks = vars.fetch(TRUNK_KEY, []).reject(&:empty?)
       before = problems.size
       remotes = {}
 
@@ -216,8 +234,17 @@ module Outbox
         end
       end
 
+      trunks.each_with_index do |trunk, i|
+        if trunks.index(trunk) != i
+          problems << "#{name} lists #{TRUNK_KEY} #{trunk} twice"
+        elsif !Repo.branch_name?(trunk) || listed.include?(trunk.partition("/")[0])
+          problems << "#{name}: #{TRUNK_KEY} #{trunk} is not a branch name (a branch of its push remote, without the remote)"
+        end
+      end
+
       return nil if problems.size > before
-      Entry.new(push: push_name, remotes: { push_name => remotes[push_name] }.merge(remotes), bases: bases)
+      Entry.new(push: push_name, remotes: { push_name => remotes[push_name] }.merge(remotes), bases: bases,
+                trunks: trunks)
     end
 
     # A url without ${name} is one repository, so two repos using it would
@@ -242,12 +269,12 @@ module Outbox
       existing = Repo.all(root).reject(&:config?)
       changed = existing.select do |repo|
         entry = config.repos[repo.name]
-        entry && repo.configure!(push: entry.push, remotes: entry.remotes, bases: entry.bases)
+        entry && repo.configure!(push: entry.push, remotes: entry.remotes, bases: entry.bases, trunks: entry.trunks)
       end
       created = (config.repos.keys - existing.map(&:name)).map do |name|
         entry = config.repos[name]
         repo = Repo.create(name, entry.push_url, root: root, push: entry.push)
-        repo.configure!(push: entry.push, remotes: entry.remotes, bases: entry.bases)
+        repo.configure!(push: entry.push, remotes: entry.remotes, bases: entry.bases, trunks: entry.trunks)
         repo
       end
       created + changed

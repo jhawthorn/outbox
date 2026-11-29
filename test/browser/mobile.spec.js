@@ -25,7 +25,7 @@ const open = async (page, url) => {
 for (const url of [
   "/", "/repos/review", "/repos/review/branches/main", "/repos/rebased/branches/feature", "/repos/headers/branches/main",
   "/repos/browse/code", "/repos/browse/branches", "/repos/review/commits", "/repos/review/blame/main/lib/long.rb",
-  "/repos/browse/compare/main...topic/x",
+  "/repos/browse/compare/main...topic/x", "/repos/trunk-merge/branches/other",
 ]) {
   test(`${url} fits a phone's screen`, async ({ page }) => {
     await open(page, url);

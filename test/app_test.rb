@@ -1147,6 +1147,76 @@ class AppTest < OutboxTest::RepoCase
     assert_includes verdict.description, "Discarded"
   end
 
+  # A new branch topic off main, in a repo whose trunk is main.
+  def trunk_topic
+    @repo.configure!(push: "upstream", remotes: @repo.remotes, bases: [], trunks: ["main"])
+    git("checkout", "--quiet", "-b", "topic", "main", chdir: @stage)
+    sha = commit(@stage, "t.txt", "t\n", "Topic")
+    push(@stage, "topic")
+    sha
+  end
+
+  def test_a_branch_off_a_trunk_offers_to_approve_it_into_the_trunk
+    trunk_topic
+    body = get("/repos/demo/branches/topic")
+    assert_includes body, %(<input type="radio" name="method" value="rebase" checked>)
+    assert_includes body, %(<b>Fast-forward main</b><span class="how">Moves main up to this branch. The commit keeps its sha.</span>)
+    assert_includes body, %(<input type="radio" name="method" value="merge">)
+    assert_includes body, %(<b>Push as a new branch</b><span class="how">Pushes topic upstream under its own name, leaving main alone.</span>)
+    assert_includes body, %(name="expected_trunk" value="#{rev(@upstream, "main")}")
+    assert_includes body, "which has not moved since."
+    assert_includes body, %(<div class="summary">1 commit for main</div>)
+    refute_includes body, "Approve and push to upstream"
+
+    upstream_commit("t.txt", "theirs\n", "Conflicting")
+    @repo.fetch!
+    body = get("/repos/demo/branches/topic")
+    assert_includes body, %(<input type="radio" name="method" value="rebase" disabled>)
+    assert_includes body, %(<b>Rebase onto main</b><span class="how">It conflicts with main in t.txt.</span>)
+    assert_includes body, %(<input type="radio" name="method" value="push" checked>)
+    assert_includes body, "which has 1 newer commit (now <code>#{rev(@upstream, "main")[0, 10]}</code>). It conflicts with this branch in <code>t.txt</code>"
+  end
+
+  def test_a_branch_without_a_trunk_is_only_pushed
+    git("checkout", "--quiet", "-b", "topic", "main", chdir: @stage)
+    commit(@stage, "t.txt", "t\n", "Topic")
+    push(@stage, "topic")
+    body = get("/repos/demo/branches/topic")
+    assert_includes body, "Approve and push to upstream"
+    refute_includes body, "expected_trunk"
+  end
+
+  def test_approving_into_the_trunk_pushes_the_trunk_and_leaves_a_verdict
+    upstream_commit
+    @repo.fetch!
+    git("fetch", "--quiet", "origin", chdir: @stage)
+    staged = trunk_topic
+    upstream_commit("u2.txt", "u2\n", "Another")
+    @repo.fetch!
+    res = @request.post("/repos/demo/branches/topic/approve",
+                        params: { method: "rebase", expected: staged, expected_upstream: "", expected_trunk: rev(@upstream, "main") }, **auth_env("jh"))
+    assert_equal 303, res.status
+    wait_until("approve") { !Outbox.hub.status(@repo).busy? }
+    last = Outbox.hub.status(@repo).last
+    assert last.ok?, last.message
+    assert_equal "Topic", git("log", "-1", "--format=%s", "main", chdir: @upstream).strip
+    refute ref_exists?(@upstream, "refs/heads/topic")
+    refute ref_exists?(@repo.path, "refs/heads/topic")
+    verdict, = @repo.comments(staged)
+    assert_equal ["jh", true], [verdict.author, verdict.resolved]
+    assert_equal "Approved and rebased topic onto main, which is now #{rev(@upstream, "main")}.", verdict.description
+  end
+
+  def test_approving_into_the_trunk_needs_the_trunk_sha
+    staged = trunk_topic
+    res = @request.post("/repos/demo/branches/topic/approve", params: { method: "merge", expected: staged, expected_upstream: "" })
+    assert_equal 422, res.status
+    assert_includes res.body, "missing expected_trunk"
+    res = @request.post("/repos/demo/branches/topic/approve", params: { method: "squash", expected: staged, expected_upstream: "" })
+    assert_equal 422, res.status
+    assert_includes res.body, "no such way to approve"
+  end
+
   def test_comments_on_earlier_pushes_stay_findable
     first = stage_commit("lib/a.rb", "x = 1\n", "First try")
     @request.post("/repos/demo/branches/main/comments", params: { expected: first, description: "Rename x", path: "lib/a.rb", side: "R", start: "1", end: "1" })

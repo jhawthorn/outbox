@@ -26,6 +26,7 @@ changed through the same review. The approved copy is a bare repo at
 
 [repo "myapp"]
     push = you
+    trunk = main
 ```
 
 A remote is named once, and `${name}` in its url stands for each repository's name, as in
@@ -41,6 +42,11 @@ may use it. Remote names are ref path components in every clone: no `/` or `.`, 
   the first listed on a tie. Without any, the base is the push remote's default branch.
   Its commits are everything from where it forks off that base, the same range its diff
   covers, including any another remote has, such as those of a branch it is stacked on.
+
+- `trunk`, any number, are branches of the push remote (`main`, not `you/main`) that work
+  comes back into. A new branch forked off one is approved into it, rather than pushed
+  under its own name (Approving into a trunk, below). Each trunk is a base too, listed
+  ahead of the others. Without one, every branch is pushed as itself.
 
 `upstream = <url>` in place of `push` is the older form: a push remote called `upstream`,
 with that url. It can be combined with `fetch` and `base`.
@@ -87,12 +93,14 @@ podman compose exec -u outbox outbox bin/outbox add myapp git@github.com:you/mya
 - `lib/outbox/git_http.rb` — Rack middleware serving smart HTTP via `git http-backend`.
 - `lib/outbox/app.rb`, `views/` — Sinatra UI. Routes: `/`, `/repos/:name` (what awaits review),
   `/repos/:name/branches/*`, `.../commits/:sha`, each also as `.patch` (raw diff),
-  plus POST `approve`, `discard`, `comments`, `fetch`, the edits (Editing, below), and `/events`,
+  plus POST `approve` (with `method` `rebase` or `merge`, into a trunk), `discard`, `comments`, `fetch`, the edits (Editing, below), and `/events`,
   which keeps pages current (below). The browsing pages are under `/repos/:name` too (Browsing, below).
 - `lib/outbox/comment.rb` — a review comment, in git-appraise's format (Review comments,
   below).
 - `lib/outbox/edit.rb` — editing a staged branch while reviewing it: changing files in its
   own commits, and rewording, squashing, moving and dropping those commits (Editing, below).
+- `lib/outbox/merge.rb` — approving a new branch into its trunk, as a merge commit or
+  rebased onto it (Approving into a trunk, below).
 - `lib/outbox/browse.rb` — what the browsing pages read: branch names in URLs, history,
   the file list, `git grep`, `git blame`, every ref with its tip.
 - `lib/outbox/diff.rb` — parses a patch for the summary: files, status, counts, and
@@ -154,6 +162,43 @@ On every diverged branch, `git range-diff` pairs the staged commits with upstrea
 staged commit is marked unchanged or changed from the one it carries over, and only the
 upstream commits nothing carries over are listed as dropped. The pairing is skipped past
 200 commits a side, since it compares each commit with every other.
+
+## Approving into a trunk
+
+In a repository with a trunk, work can arrive as topic branches, one per piece of work,
+rather than everyone pushing to `main`. A new branch whose nearest base is a trunk is
+shown, and approved, as a proposal for that trunk: its page says what the trunk has done
+since the branch forked off it, and the approve button is a split button, as GitHub's merge
+button is. It says what it will do, and the arrow beside it opens the other ways, each with
+a line on what it does:
+
+- **Rebase onto main** replays the branch's commits onto the trunk's tip, each keeping its
+  author, date and message, committed as `OUTBOX_AUTHOR` (as edits are), with the same
+  `merge-tree` replay as editing. When the trunk has not moved this is a fast-forward and
+  is labelled so: the commits go up as they are, shas and all.
+- **Merge into main** makes a merge commit, `Merge branch '<branch>'`, on the trunk's tip,
+  even when it could fast-forward, as GitHub's merge button does.
+- **Push as a new branch** is the approval a branch has without a trunk.
+
+Rebase is offered first; a choice made in the menu relabels the button, and is remembered
+for the repository in the browser and offered again the next time it can be used. The
+button's label follows the checked choice in CSS (`:has()`), so it says what will be posted
+even without the script. Only the trunk is pushed, with
+`--force-with-lease` against the tip the reviewer saw, which the form carries besides the
+staged sha: if the trunk has moved since, the approval is refused, as it is when the
+branch has. Then the staged branch is deleted, since its work is on the trunk, and the
+staged trunk follows upstream if it had nothing of its own staged. The verdict comment on
+the reviewed tip says where the work went, naming the trunk's new sha, since a rebase
+makes commits whoever pushed has never seen.
+
+When the branch conflicts with the trunk's newer commits (`git merge-tree`, run for
+the page), both ways in are disabled and the page names the files: the branch has to
+be rebased and pushed again, or pushed as a new branch. A branch with merges among its
+commits can be merged but not rebased once the trunk has moved. A rebase that merges
+cleanly as a whole but not commit by commit is only found out on approving, and refused
+then, naming the commit.
+
+`bin/outbox approve <name> <branch> --rebase` (or `--merge`) does the same from the shell.
 
 ## Review comments
 
@@ -463,5 +508,9 @@ Things discussed and deliberately left.
   check that they only add comments, and never verdicts.
 - **Telling mailroom.** Open pages hear of a new comment; nothing outside does.
   `Hub#commented` is where that would go.
+- **Editing the merge commit's message, and squashing.** A merge into a trunk is
+  `Merge branch '<branch>'`; GitHub's third way in, squash and merge, is left out.
+- **Approving a branch upstream already has into a trunk.** Only new branches are offered
+  it; one that is already a branch upstream (a pull request's, say) is pushed as itself.
 - **Merge commits** get a "merge" badge in the commit list. GitHub does not badge them;
   it shows the parents on the commit page instead. Undecided.

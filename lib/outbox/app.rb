@@ -34,6 +34,20 @@ module Outbox
       diverged: "diverged",
     }.freeze
 
+    # One way to approve a new branch forked off a trunk, as the approve
+    # menu offers it (views/branch.erb): the method posted, what the button
+    # says, a line on what it does, and why it cannot be used, or nil.
+    class ApproveMethod
+      attr_reader :value, :label, :description, :refusal
+
+      def initialize(value, label, description, refusal = nil)
+        @value = value
+        @label = label
+        @description = description
+        @refusal = refusal
+      end
+    end
+
     helpers do
       def h(text) = Rack::Utils.escape_html(text.to_s)
 
@@ -72,6 +86,7 @@ module Outbox
         case status.job
         when :fetch   then "Fetching upstream"
         when :approve then "Pushing #{status.branch} to upstream"
+        when :merge   then "Approving #{status.branch} into its trunk"
         when :discard then "Discarding #{status.branch}"
         else status.job.to_s
         end
@@ -138,6 +153,41 @@ module Outbox
           else "All #{branch.behind} upstream commits are carried over."
           end
         "Force-push #{branch.name} to upstream? #{what}"
+      end
+
+      # Into the trunk, rebased or merged, and pushed under its own name, as
+      # without a trunk.
+      def landing_methods(landing, branch)
+        trunk = landing.trunk
+        commits = landing.ahead == 1 ? "commit" : "#{landing.ahead} commits"
+        kept = landing.ahead == 1 ? "The commit keeps its sha." : "The #{commits} keep their shas."
+        rebase =
+          if landing.fast_forward?
+            ApproveMethod.new("rebase", "Fast-forward #{trunk}", "Moves #{trunk} up to this branch. #{kept}")
+          else
+            ApproveMethod.new("rebase", "Rebase onto #{trunk}", "Makes the #{commits} again on top of #{trunk}, keeping its history a straight line.",
+                              landing.refusal(:rebase))
+          end
+        [rebase,
+         ApproveMethod.new("merge", "Merge into #{trunk}", "Adds a merge commit to #{trunk}. #{kept}", landing.refusal(:merge)),
+         ApproveMethod.new("push", "Push as a new branch", "Pushes #{branch.name} upstream under its own name, leaving #{trunk} alone.")]
+      end
+
+      # What the trunk has done since the branch forked off it, and what
+      # that leaves approving it into the trunk able to do.
+      def landing_note(landing)
+        trunk = "<b>#{h landing.trunk}</b>"
+        return "Forked off #{trunk} <code>#{short(landing.tip)}</code>, which has not moved since." if landing.fast_forward?
+        moved = "Forked off #{trunk}, which has #{pluralize(landing.behind, "newer commit")} (now <code>#{short(landing.tip)}</code>)"
+        if landing.conflicts.any?
+          files = landing.conflicts.map { |f| "<code>#{h f}</code>" }.join(", ")
+          "#{moved}. #{landing.behind == 1 ? "It conflicts" : "They conflict"} with this branch in #{files}, " \
+            "so it has to be rebased before it can go into #{h landing.trunk}."
+        elsif landing.merges?
+          "#{moved}. It has merges of its own, so it can be merged but not rebased."
+        else
+          "#{moved}. It merges cleanly."
+        end
       end
 
       # The force approve button says what it deletes.
@@ -1035,6 +1085,9 @@ module Outbox
       @comments_seen = comments_seen(@comments + @earlier_comments.flat_map(&:last))
       @stack = editable_stack(@repo, @branch)
       @last_edit = @repo.last_edit(@branch.name) if @branch.staged && @branch.pending?
+      if (@landing = @repo.landing(@branch))
+        @landing_default = Repo::METHODS.map(&:to_s).find { |m| !@landing.refusal(m.to_sym) } || "push"
+      end
       erb :branch
     end
 
@@ -1091,10 +1144,20 @@ module Outbox
     # Approve and discard are queued on the repo's actor. The outcome shows
     # up on the repository's pages as the last result. Both must carry the sha the
     # reviewer saw, so a push that lands in between is refused, not approved.
+    # A new branch forked off a trunk can be approved into it instead, by
+    # method (merge or rebase), carrying the trunk's sha as well.
     post "/repos/:name/branches/*/approve" do
       repo = Repo.find!(params[:name])
       branch = repo.branch(params[:splat].first)
-      hub.approve(repo, branch.name, force: params[:force] == "1", reviewer: reviewer, **expected_shas!)
+      method = params[:method].to_s
+      if Repo::METHODS.map(&:to_s).include?(method)
+        expected_trunk = params.fetch("expected_trunk") { raise ArgumentError, "missing expected_trunk: the trunk sha that was reviewed" }
+        hub.merge(repo, branch.name, method:, expected: expected_shas![:expected], expected_trunk:, reviewer: reviewer)
+      elsif method.empty? || method == "push"
+        hub.approve(repo, branch.name, force: params[:force] == "1", reviewer: reviewer, **expected_shas!)
+      else
+        raise ArgumentError, "no such way to approve: #{method}"
+      end
       redirect review_url(repo)
     end
 

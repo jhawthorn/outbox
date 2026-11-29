@@ -110,6 +110,36 @@
   .review .detail { font-size: 13px; margin-top: 2px; }
   .review .note { font-size: 13px; color: var(--warn); margin-top: 2px; }
   .review .note.drops { color: var(--bad); font-weight: 600; }
+  .review .note.landing { color: var(--muted); }
+  .review .note.landing.conflicts { color: var(--warn); }
+  /* Approving into a trunk: a split button, like GitHub's merge button. The
+     button says what the chosen way does; the arrow beside it opens the
+     choices, each with a line on what it does. The label follows the
+     checked choice in CSS, so it never disagrees with what is posted. */
+  .split-button { position: relative; display: inline-flex; vertical-align: middle; }
+  .split-button > button { border-radius: 6px 0 0 6px; font-weight: 600; }
+  .split-button > button > span { display: none; }
+  .split-button:has(input[value=rebase]:checked) .when-rebase,
+  .split-button:has(input[value=merge]:checked) .when-merge,
+  .split-button:has(input[value=push]:checked) .when-push { display: inline; }
+  details.approve-menu { display: flex; }
+  details.approve-menu > summary { border-radius: 0 6px 6px 0; border-left-color: color-mix(in srgb, #fff 35%, var(--ok)); padding: 4px 8px; }
+  details.approve-menu > summary .caret { border-top-color: #fff; margin-top: 4px; }
+  details.approve-menu > .menu { width: 380px; max-width: calc(100vw - 48px); padding: 4px; }
+  .menu label.choice { display: grid; margin: 0; font-weight: 400; font-size: 13px; }
+  .choice { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+  .choice + .choice { border-top: 1px solid var(--line); border-radius: 0; }
+  .choice:hover { background: var(--hunk-bg); }
+  .choice input { position: absolute; opacity: 0; pointer-events: none; }
+  .choice .check { padding-top: 2px; }
+  .choice:has(input:checked) .check::before { content: "\2713"; color: var(--ok); font-weight: 700; }
+  .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .choice .what b { display: block; font-size: 14px; }
+  .choice .how { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); margin-top: 2px; }
+  .choice.refused { cursor: default; }
+  .choice.refused:hover { background: none; }
+  .choice.refused b { color: var(--muted); font-weight: 600; }
+  .choice.refused .how { color: var(--warn); }
   /* Review comments: the thread under the review panel, and runs of line
      comments and the form for a new one drawn in the diff (diffs.js). */
   .comments h2 { margin-top: 24px; }

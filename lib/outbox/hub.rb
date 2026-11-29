@@ -151,6 +151,10 @@ module Outbox
     # none without one.
     def approve(repo, branch, force: false, expected: nil, expected_upstream: nil, reviewer: nil) =
       enqueue(repo, [:approve, branch, force, expected, expected_upstream, reviewer])
+    # Approve a new branch into the trunk it forks off (Repo#merge!).
+    # identity: OUTBOX_AUTHOR, read here since the actor has no ENV of its own.
+    def merge(repo, branch, method:, expected:, expected_trunk:, reviewer: nil, identity: ENV["OUTBOX_AUTHOR"]) =
+      enqueue(repo, [:merge, branch, method.to_sym, expected, expected_trunk, reviewer, identity])
     def discard(repo, branch, expected: nil, expected_upstream: nil, reviewer: nil) =
       enqueue(repo, [:discard, branch, expected, expected_upstream, reviewer])
 
@@ -256,7 +260,7 @@ module Outbox
         end
         # A job that finished may have moved refs; anything else is progress.
         @notifier.publish(name, kind == :finished ? :refs : :status)
-        apply_config if name == Config::NAME && kind == :finished && rest[0] == :approve && rest[2]
+        apply_config if name == Config::NAME && kind == :finished && %i[approve merge].include?(rest[0]) && rest[2]
       end
     end
 

@@ -12,7 +12,7 @@
 
 <div class="panel review <%= @branch.status %><%= " warn" if @branch.needs_force? %>">
   <div class="state">
-    <div class="summary"><%= h summary(@branch) %></div>
+    <div class="summary"><%= h(@landing ? "#{pluralize(@branch.ahead, "commit")} for #{@landing.trunk}" : summary(@branch)) %></div>
     <div class="detail muted"><%= tips_label(@branch) %> · last commit <%= committed_label(@branch.time) %></div>
     <% if @rebase %>
       <div class="note rebase<%= " drops" if @dropped_count.positive? %>">Moved <% if @rebase.from %>from <code><%= @rebase.from.short %></code> <% end %>onto <% if @rebase.ref %><b><%= h @rebase.ref %></b> <% end %><code><%= @rebase.onto.short %></code>.
@@ -20,6 +20,8 @@
         Approving overwrites upstream's version.</div>
     <% elsif @branch.needs_force? %>
       <div class="note">Upstream has moved. Approving overwrites it.</div>
+    <% elsif @landing %>
+      <div class="note landing<%= " conflicts" if @landing.conflicts.any? %>"><%= landing_note(@landing) %></div>
     <% end %>
   </div>
   <% if @branch.pending? %>
@@ -38,6 +40,29 @@
           <input type="hidden" name="expected" value="<%= @branch.staged %>">
           <input type="hidden" name="expected_upstream" value="<%= @branch.upstream %>">
           <button type="submit" class="danger">Approve and delete from upstream</button>
+        </form>
+      <% elsif @landing %>
+        <form class="inline approve-into" method="post" action="<%= branch_url(@repo, @branch.name) %>/approve">
+          <input type="hidden" name="expected" value="<%= @branch.staged %>">
+          <input type="hidden" name="expected_upstream" value="<%= @branch.upstream %>">
+          <input type="hidden" name="expected_trunk" value="<%= @landing.tip %>">
+          <div class="split-button" data-remember="approve-method:<%= h @repo.name %>">
+            <button type="submit" class="primary">
+              <% landing_methods(@landing, @branch).each do |m| %><span class="when-<%= m.value %>"><%= h m.label %></span><% end %>
+            </button>
+            <details class="approve-menu">
+              <summary class="button primary" aria-label="Choose how to approve"><span class="caret"></span></summary>
+              <div class="menu" role="radiogroup" aria-label="How to approve">
+                <% landing_methods(@landing, @branch).each do |m| %>
+                  <label class="choice<%= " refused" if m.refusal %>">
+                    <input type="radio" name="method" value="<%= m.value %>"<%= " disabled" if m.refusal %><%= " checked" if m.value == @landing_default %>>
+                    <span class="check" aria-hidden="true"></span>
+                    <span class="what"><b><%= h m.label %></b><span class="how"><%= h(m.refusal ? "#{m.refusal.sub(/\A./, &:upcase)}." : m.description) %></span></span>
+                  </label>
+                <% end %>
+              </div>
+            </details>
+          </div>
         </form>
       <% else %>
         <form class="inline" method="post" action="<%= branch_url(@repo, @branch.name) %>/approve">

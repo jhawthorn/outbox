@@ -1,6 +1,7 @@
 // What every page does in the browser besides the diff viewer (diffs.js):
 // the branch and tag picker, finding a file by name, copying, keyboard
-// shortcuts, filtering the branch list, and rendering markdown. Pages work
+// shortcuts, filtering the branch list, rendering markdown, and
+// remembering how branches are approved into a trunk. Pages work
 // without it: the picker's menu links to the branch list, markdown shows
 // as its source, and every button that only this drives is a convenience.
 //
@@ -64,7 +65,7 @@ document.addEventListener("click", (e) => {
 
 // One open at a time; a click outside or Escape closes it.
 document.addEventListener("click", (e) => {
-  for (const d of $$("details.refpick[open], details.clone[open]")) {
+  for (const d of $$("details.refpick[open], details.clone[open], details.approve-menu[open]")) {
     if (!d.contains(e.target)) d.open = false;
   }
 });
@@ -115,7 +116,7 @@ function setupPicker(picker) {
 
   const opened = async () => {
     if (!picker.open) return;
-    for (const other of $$("details.refpick[open], details.clone[open]")) if (other !== picker) other.open = false;
+    for (const other of $$("details.refpick[open], details.clone[open], details.approve-menu[open]")) if (other !== picker) other.open = false;
     input.focus();
     all = await refs(picker.dataset.refsUrl);
     selected = 0;
@@ -253,7 +254,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape") {
-    for (const d of $$("details.refpick[open], details.clone[open]")) d.open = false;
+    for (const d of $$("details.refpick[open], details.clone[open], details.approve-menu[open]")) d.open = false;
     return;
   }
   const click = (sel) => {
@@ -470,7 +471,32 @@ async function fillRefs(list) {
   for (const r of await refs(list.dataset.refsUrl)) list.append(el("option", { value: r.name }));
 }
 
+// --- approving ------------------------------------------------------------
+
+// How a branch is approved into its trunk (rebase or merge) is chosen from
+// the approve button's menu once per repository, like GitHub's merge
+// button, and offered again next time if it can be used then.
+function remembered(split) {
+  try {
+    const value = localStorage.getItem(`outbox:${split.dataset.remember}`);
+    const radio = $$("input[name=method]", split).find((r) => r.value === value);
+    if (radio && !radio.disabled) radio.checked = true;
+  } catch {}
+}
+
+document.addEventListener("change", (e) => {
+  const split = e.target.closest?.(".split-button[data-remember]");
+  if (!split) return;
+  try { localStorage.setItem(`outbox:${split.dataset.remember}`, e.target.value); } catch {}
+  const menu = e.target.closest("details");
+  if (menu) {
+    menu.open = false;
+    $("button[type=submit]", split).focus();
+  }
+});
+
 function hydrate() {
+  for (const split of $$(".split-button[data-remember]")) remembered(split);
   for (const box of $$("[data-blame-file]")) highlightBlame(box).catch((err) => console.error("blame", err));
   for (const list of $$("datalist[data-refs-url]")) fillRefs(list).catch(() => {});
   for (const table of $$("table.tree[data-commits-url]")) treeCommits(table).catch((err) => console.error("tree commits", err));

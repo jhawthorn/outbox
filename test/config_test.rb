@@ -287,6 +287,35 @@ class ConfigTest < OutboxTest::RepoCase
     assert_equal ["proj"], Config.apply!.map(&:name), "adding one does"
   end
 
+  def test_trunks_are_read_checked_and_applied
+    write_conf(<<~CONF)
+      [remote "you"]
+          url = #{@dir}/${name}.git
+      [repo "upstream"]
+          push = you
+          trunk = main
+          trunk = stable
+      [repo "twice"]
+          push = you
+          trunk = main
+          trunk = main
+      [repo "bad"]
+          push = you
+          trunk = you/a..b
+      [repo "prefixed"]
+          push = you
+          trunk = you/main
+    CONF
+    config = Config.load
+    assert_equal %w[main stable], config.repos.fetch("upstream").trunks
+    assert_equal ["twice lists trunk main twice",
+                  "bad: trunk you/a..b is not a branch name (a branch of its push remote, without the remote)",
+                  "prefixed: trunk you/main is not a branch name (a branch of its push remote, without the remote)"],
+                 config.problems.last(3)
+    Config.apply!
+    assert_equal %w[main stable], Repo.find!("upstream").trunks
+  end
+
   # The upstream remote of a repo from before remotes had names becomes the
   # named push remote, keeping what it has.
   def test_apply_names_an_upstream_remote

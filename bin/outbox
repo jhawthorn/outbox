@@ -8,6 +8,9 @@
 require_relative "../lib/outbox/git"
 require_relative "../lib/outbox/repo"
 require_relative "../lib/outbox/config"
+require_relative "../lib/outbox/edit"
+require_relative "../lib/outbox/merge"
+require_relative "../lib/outbox/repo_actor"
 
 # As root, git refuses the data directory (owned by outbox) and anything
 # created would be root-owned and unusable by the server.
@@ -32,7 +35,8 @@ def usage
       add <name> <upstream-url>    add a repository to the configuration, without review
       remove <name>                remove a repository and its staging repo (upstream untouched)
       fetch <name>                 fetch every remote of a repository
-      approve <name> <branch>      push a staged branch to upstream (--force to overwrite)
+      approve <name> <branch>      push a staged branch to upstream (--force to overwrite),
+                                   or a new one into its trunk (--rebase or --merge)
       discard <name> <branch>      reset a staged branch back to upstream
   USAGE
   exit 1
@@ -40,6 +44,7 @@ end
 
 cmd, *args = ARGV
 force = args.delete("--force")
+into = %w[--rebase --merge].select { |m| args.delete(m) }
 
 begin
   Outbox::Config.ensure!
@@ -71,9 +76,15 @@ begin
     usage unless args.size == 1
     fetch_with_progress(Outbox::Repo.find!(args[0]))
   when "approve"
-    usage unless args.size == 2
-    Outbox::Repo.find!(args[0]).approve!(args[1], force: !force.nil?)
-    puts "pushed #{args[1]} to upstream"
+    usage unless args.size == 2 && into.size <= 1 && !(force && into.any?)
+    if into.any?
+      repo = Outbox::Repo.find!(args[0])
+      landed = repo.merge!(args[1], method: into.first.delete_prefix("--"), identity: Outbox::Repo::Identity.for(ENV.fetch("USER", "outbox")))
+      puts Outbox::RepoActor.landed_text(landed)
+    else
+      Outbox::Repo.find!(args[0]).approve!(args[1], force: !force.nil?)
+      puts "pushed #{args[1]} to upstream"
+    end
     Outbox::Config.apply!.each { |repo| fetch_with_progress(repo) } if args[0] == Outbox::Config::NAME
   when "discard"
     usage unless args.size == 2

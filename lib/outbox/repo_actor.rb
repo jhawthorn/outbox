@@ -6,6 +6,7 @@ module Outbox
   # what happens on the shared events port the Hub created.
   #
   # Jobs:    [:fetch]  [:approve, branch, force, expected, expected_upstream, reviewer]
+  #          [:merge, branch, method, expected, expected_trunk, reviewer, identity]
   #          [:discard, branch, expected, expected_upstream, reviewer]  [:stop]
   # Events:  [name, :started, job, branch]
   #          [name, :progress, line]
@@ -46,6 +47,10 @@ module Outbox
         branch, force, expected, expected_upstream, reviewer = args
         b = repo.approve!(branch, force: force, expected: expected, expected_upstream: expected_upstream)
         "pushed #{branch} to upstream#{verdict(repo, b, reviewer, true)}"
+      when :merge
+        branch, method, expected, expected_trunk, reviewer, identity = args
+        landed = repo.merge!(branch, method:, expected:, expected_trunk:, identity: Repo::Identity.for(reviewer, identity))
+        "#{landed_text(landed)}#{landed_verdict(repo, landed, reviewer)}"
       when :discard
         branch, expected, expected_upstream, reviewer = args
         b = repo.discard!(branch, expected: expected, expected_upstream: expected_upstream)
@@ -69,6 +74,24 @@ module Outbox
         else "Approved deleting #{b.name} from upstream."
         end
       repo.add_comment!(sha, Comment.new(author: reviewer, description: text, commit: sha, resolved: approved))
+      ""
+    rescue StandardError => e
+      " (could not record it as a review comment: #{e.message})"
+    end
+
+    # What an approval into a trunk did, in words, naming the trunk's new
+    # tip: a rebase makes commits whose shas whoever pushed has never seen.
+    def self.landed_text(l)
+      if l.fast_forward? then "pushed #{l.branch.name} onto #{l.trunk}, fast-forwarding it to #{l.new}"
+      elsif l.method == :rebase then "rebased #{l.branch.name} onto #{l.trunk}, which is now #{l.new}"
+      else "merged #{l.branch.name} into #{l.trunk} as #{l.new}"
+      end
+    end
+
+    def self.landed_verdict(repo, l, reviewer)
+      return "" if reviewer.nil?
+      sha = l.branch.staged
+      repo.add_comment!(sha, Comment.new(author: reviewer, description: "Approved and #{landed_text(l)}.", commit: sha, resolved: true))
       ""
     rescue StandardError => e
       " (could not record it as a review comment: #{e.message})"

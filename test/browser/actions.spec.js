@@ -143,3 +143,32 @@ test("fetch all queues every repository and comes back to the index", async ({ p
   await expect(review.locator(".branch-name")).toHaveText("main");
   await expect(review.locator(".badge")).toHaveText("ready");
 });
+
+test("a branch off the trunk is rebased onto it", async ({ page }) => {
+  await page.goto("/repos/trunk-rebase/branches/topic");
+  await expect(page.locator(".review .note")).toContainText("Forked off main, which has 1 newer commit");
+  const approve = page.locator(".split-button button[type=submit]");
+  await expect(approve.locator("span:visible")).toHaveText("Rebase onto main");
+  await page.locator("details.approve-menu > summary").click();
+  await expect(page.locator(".choice b")).toHaveText(["Rebase onto main", "Merge into main", "Push as a new branch"]);
+  await page.locator("details.approve-menu > summary").click();
+  await approve.click();
+
+  await expect(page).toHaveURL("/repos/trunk-rebase");
+  await expect(page.locator("main")).toContainText("rebased topic onto main, which is now");
+  await expect(page.locator("main")).toContainText("Nothing to review");
+});
+
+test("choosing from the approve menu relabels the button, and is remembered", async ({ page }) => {
+  await page.goto("/repos/trunk-merge/branches/topic");
+  await page.locator("details.approve-menu > summary").click();
+  await page.locator(".choice", { hasText: "Merge into main" }).click();
+  await expect(page.locator("details.approve-menu")).not.toHaveAttribute("open");
+  const approve = page.locator(".split-button button[type=submit]");
+  await expect(approve.locator("span:visible")).toHaveText("Merge into main");
+  await approve.click();
+  await expect(page.locator("main")).toContainText("merged topic into main as");
+
+  await page.goto("/repos/trunk-merge/branches/other");
+  await expect(page.locator(".split-button button[type=submit] span:visible")).toHaveText("Merge into main");
+});

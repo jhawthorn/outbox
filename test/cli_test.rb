@@ -55,6 +55,19 @@ class CliTest < OutboxTest::RepoCase
     assert_equal File.join(@dir, "nonexistent.git"), Outbox::Config.load.repos["unreachable"].push_url
   end
 
+  def test_approve_into_the_trunk
+    @repo.configure!(push: "upstream", remotes: @repo.remotes, bases: [], trunks: ["main"])
+    git("checkout", "--quiet", "-b", "topic", "main", chdir: @stage)
+    sha = commit(@stage, "t.txt", "t\n", "Topic")
+    push(@stage, "topic")
+    _, err, status = outbox("approve", "demo", "topic", "--rebase", "--merge")
+    refute status.success?
+    assert_includes err, "usage"
+    out = outbox!("approve", "demo", "topic", "--rebase")
+    assert_equal "pushed topic onto main, fast-forwarding it to #{sha}\n", out
+    assert_equal sha, rev(@upstream, "main")
+  end
+
   def test_remove_edits_the_configuration_and_destroys
     Outbox::Config.add("demo", @upstream)
     outbox!("remove", "demo")
