@@ -846,7 +846,7 @@ module Outbox
     post "/repos/:name/dismiss" do
       repo = Repo.find!(params[:name])
       landed = params[:landed].to_s
-      hub.dismiss(repo, landed: landed.empty? ? nil : (landed == "all" ? :all : Integer(landed, 10)))
+      hub.dismiss(repo, landed: landed.empty? ? nil : Integer(landed, 10))
       redirect(params[:back] || repo_url(repo))
     end
 
@@ -1129,15 +1129,13 @@ module Outbox
       end
     end
 
-    # Cherry-pick one of the branch's own commits onto a new branch (to),
-    # based where the branch forks off its base, and with drop, remove it
-    # from this branch. Redirects to the new branch.
+    # Move one of the branch's own commits to a new branch (to), based
+    # where the branch forks off its base. Redirects to the new branch.
     post "/repos/:name/branches/*/commits/:sha/extract" do
       repo = Repo.find!(params[:name])
       branch = repo.branch(params[:splat].first)
       to = params[:to].to_s.strip
-      repo.extract!(branch, sha: params[:sha], to:, expected: expected_tip!, identity: editor_identity, by: reviewer,
-                            drop: params[:drop] == "1")
+      repo.extract!(branch, sha: params[:sha], to:, expected: expected_tip!, identity: editor_identity, by: reviewer)
       hub.edited(repo)
       redirect branch_url(repo, to)
     end

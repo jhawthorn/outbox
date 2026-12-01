@@ -254,21 +254,15 @@ module Outbox
     end
 
     # Move one of the branch's own commits, sha, to a new staged branch,
-    # to, made again on extract_onto: a separate piece of work, to be
-    # reviewed and approved by itself. With drop, it is taken out of the
-    # branch too, and the commits after it replayed; both branches move in
-    # one transaction, so neither moves if the other cannot. expected is
-    # the tip the reviewer saw. Returns [the new branch's tip, the Edit of
-    # the branch, or nil without drop].
-    def extract!(branch, sha:, to:, expected:, identity:, by:, drop: true)
+    # to, cherry-picked onto extract_onto, and rebase the commits after it
+    # in the branch. A branch left with nothing of its own that is not
+    # upstream is deleted: the move was a rename. Both refs change in one
+    # transaction, which fails if to exists or the branch is no longer at
+    # expected, the tip the reviewer saw. Returns the new branch's tip.
+    def extract!(branch, sha:, to:, expected:, identity:, by:)
       b = resolve(branch)
-      check_sha!(b, "changed", "deleted", expected, b.staged)
-      to = to.to_s.strip
+      # It goes into update-ref's line-based input.
       raise ArgumentError, "#{to.inspect} cannot be a branch name" unless Repo.branch_name?(to)
-      if git("rev-parse", "--verify", "--quiet", "refs/heads/#{to}", ok: [0, 1]).strip != "" ||
-         git("rev-parse", "--verify", "--quiet", upstream_ref(to), ok: [0, 1]).strip != ""
-        raise ArgumentError, "there is already a branch named #{to}"
-      end
       s = stack(b)
       c = s.commits.find { |x| x.sha == sha } or raise NotFound, "#{sha.to_s[0, 10]} is not one of #{b.name}'s own commits"
       onto, ref = extract_onto(s)
@@ -278,25 +272,14 @@ module Outbox
         raise Conflict.new("#{c.short[0, 7]} “#{c.subject}” doesn't apply to #{ref || onto[0, 10]} without the commits before it " \
                            "(conflicts in #{e.paths.join(", ")}).", c.sha, e.paths)
       end
-      raise ArgumentError, "#{c.short[0, 7]} “#{c.subject}” changes nothing on #{ref || onto[0, 10]}" if tip == onto
-      what = "Moved #{c.short[0, 7]} “#{c.subject}” to a new branch, #{to}"
-      return [create_branch!(to, tip, by:, description: what), nil] unless drop
-      if s.commits.size == 1 && b.status == :new
-        raise ArgumentError, "#{c.short[0, 7]} is the only commit on #{b.name}, which isn't upstream yet, so removing it would leave #{b.name} empty"
-      end
-      plan = s.commits.map { |x| Step.new(x.sha == c.sha ? :drop : :pick, x.sha) }
-      left, rewritten, emptied = replay(s.onto, plan, identity)
-      description = reflog_safe(with_emptied(what, emptied))
-      # One transaction: the new branch must not exist yet, and the old one
-      # must still be where it was read.
-      input = "create refs/heads/#{to} #{tip}\nupdate refs/heads/#{b.name} #{left} #{b.staged}\n"
-      begin
-        git("update-ref", "-m", "outbox: edit by #{reflog_safe(by)}: #{description}", "--stdin", input:)
-      rescue GitError
-        raise GitError, "#{b.name} moved, or #{to} was pushed, while the commit was being moved, so it was not; look at #{b.name} again"
-      end
-      note_edit(b.staged, b.name, left, by:, description:)
-      [tip, Edit.new(branch: b.name, old: b.staged, new: left, description:, rewritten:, emptied:)]
+      left, = replay(s.onto, s.commits.map { |x| Step.new(x.sha == c.sha ? :drop : :pick, x.sha) }, identity)
+      description = reflog_safe("Moved #{c.short[0, 7]} “#{c.subject}” to a new branch, #{to}")
+      old = "refs/heads/#{b.name}"
+      gone = left == s.onto && !b.upstream
+      input = "create refs/heads/#{to} #{tip}\n" + (gone ? "delete #{old} #{expected}\n" : "update #{old} #{left} #{expected}\n")
+      git("update-ref", "-m", "outbox: edit by #{reflog_safe(by)}: #{description}", "--stdin", input:)
+      note_edit(expected, b.name, gone ? nil : left, by:, description:)
+      tip
     end
 
     # For each file the branch's own commits change, the newest of them
@@ -530,20 +513,13 @@ module Outbox
       Edit.new(branch: name, old:, new:, description:, rewritten:, emptied:)
     end
 
-    # The comment an edit leaves on the tip it replaced (old).
+    # The comment an edit leaves on the tip it replaced (old). new is nil
+    # when the edit deleted the branch.
     def note_edit(old, name, new, by:, description:)
-      add_comment!(old, Comment.new(author: by, commit: old,
-                                    description: "Edited in the outbox: #{description}. #{name} is now #{new}."))
+      now = new ? "#{name} is now #{new}" : "#{name} is deleted"
+      add_comment!(old, Comment.new(author: by, commit: old, description: "Edited in the outbox: #{description}. #{now}."))
     rescue GitError
       # The edit stands; only its note is missing.
-    end
-
-    # A new staged branch at tip, made by by. Refused if one appeared.
-    def create_branch!(name, tip, by:, description:)
-      git("update-ref", "-m", "outbox: #{reflog_safe(description)} by #{reflog_safe(by)}", "refs/heads/#{name}", tip, "")
-      tip
-    rescue GitError
-      raise GitError, "#{name} was pushed while the commit was being moved, so it was not; look again"
     end
   end
 end

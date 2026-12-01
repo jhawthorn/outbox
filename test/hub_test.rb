@@ -175,8 +175,6 @@ class HubTest < OutboxTest::RepoCase
     @hub.dismiss(@repo, landed: first.id)
     assert_equal [landed.first], @hub.status(@repo).landed
     refute_nil @hub.status(@repo).last, "dismissing an approval leaves the failure"
-    @hub.dismiss(@repo, landed: :all)
-    assert_empty @hub.status(@repo).landed
   end
 
   def test_jobs_queue_in_order_on_one_actor

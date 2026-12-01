@@ -1058,7 +1058,6 @@ class AppTest < OutboxTest::RepoCase
     assert_includes body, "pushed topic to upstream"
     assert_includes body, %(href="https://github.com/me/demo/compare/main...topic?expand=1")
     assert_includes body, "Open a pull request into upstream/main ↗"
-    assert_includes body, %(href="https://github.com/me/demo/tree/topic")
     id = body[/name="landed" value="(\d+)"/, 1]
     @request.post("/repos/demo/dismiss", params: { landed: id })
     refute_includes @request.get("/repos/demo").body, "panel landed"

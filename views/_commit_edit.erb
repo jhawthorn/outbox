@@ -36,14 +36,10 @@
   </div>
 </form>
 <% onto_sha, onto_ref = (@extract_onto ||= @repo.extract_onto(stack)) %>
-<% only = stack.commits.size == 1 && @branch.status == :new %>
 <form class="reword extract" method="post" action="<%= action.("extract") %>" data-edit data-reword-form="extract-<%= c.sha %>" hidden>
   <input type="hidden" name="expected" value="<%= @branch.staged %>">
   <label>Move <code><%= h c.short[0, 7] %></code> “<%= hv c.subject %>” to a new branch based on <%= onto_ref ? "<b>#{h onto_ref}</b>" : "<code>#{short(onto_sha)}</code>" %>:
     <input type="text" name="to" value="<%= h branch_slug(c.subject) %>" required spellcheck="false" autocomplete="off" aria-label="New branch name"></label>
-  <% unless only %>
-    <label class="check"><input type="checkbox" name="drop" value="1" checked> Remove it from <b><%= h @branch.name %></b></label>
-  <% end %>
   <div class="actions">
     <button type="submit" class="primary">Move to new branch</button>
     <button type="button" data-reword-cancel>Cancel</button>

@@ -144,12 +144,12 @@ module Outbox
     # Clear a failed result so its notice stops showing. A success is left
     # alone: it is only the quiet "last did X" line. Given landed, the id
     # of an approval (Result#id), clear that from the approvals shown
-    # instead, or all of them for :all.
+    # instead.
     def dismiss(repo, landed: nil)
       @mutex.synchronize do
         s = @status[repo.name]
         if s && landed
-          @status[repo.name] = s.with(landed: landed == :all ? [] : s.landed.reject { |r| r.id == landed })
+          @status[repo.name] = s.with(landed: s.landed.reject { |r| r.id == landed })
         elsif s&.last && !s.last.ok?
           @status[repo.name] = s.with(last: nil)
         end

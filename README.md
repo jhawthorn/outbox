@@ -214,7 +214,7 @@ what was approved, with where to go next when the push remote is on github.com:
   upstream, as for `main` pushed to `main`. For a branch that was already upstream,
   GitHub's page shows the pull request already open, if there is one.
 - **Compare**, `<old>...<new>`, what the push changed, for a branch that was upstream
-  already, and for a trunk an approval went into; for a new branch, the branch itself.
+  already, and for a trunk an approval went into.
 
 These are kept, the last five, until dismissed, unlike the quiet "last did X" line,
 which the next fetch replaces. Remotes elsewhere get the same notice without links.
@@ -330,11 +330,11 @@ any push: it waits for review, and nothing reaches upstream until it is approved
 - **A commit to a branch of its own.** Move to a new branch asks for a name (suggesting
   one from the subject) and cherry-picks the commit onto the point where the branch
   forks off its nearest base, so it can be reviewed, approved and opened as a pull
-  request separately. By default it is also removed from the original branch, and later
-  commits are rebased. Both branches move in one `update-ref --stdin` transaction, so a
-  push to either in the meantime cancels the whole thing. A commit that depends on
-  earlier ones conflicts, and nothing changes. Undo on the original branch puts the
-  commit back; the new branch stays.
+  request separately. It is removed from the original branch and later commits are
+  rebased; a branch left with nothing that is not upstream is deleted. Both branches move
+  in one `update-ref --stdin` transaction, so a push to either in the meantime cancels the
+  whole thing. A commit that depends on earlier ones conflicts, and nothing changes. Undo
+  on the original branch puts the commit back; the new branch stays.
 - **Undo.** While an edit is the branch's last move, its page says what it did, with Undo,
   which puts the tip back.
 

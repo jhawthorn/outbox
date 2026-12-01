@@ -33,9 +33,8 @@ class GitHubTest < Minitest::Test
 
   def test_a_new_branch_on_a_fork_opens_a_pull_request_into_the_project_it_forks
     links = Outbox::GitHub.approval_links(fork, branch("fix/a b", :new, upstream: nil), "ruby/master")
-    assert_equal ["Open a pull request into ruby/master", "View fix/a b on GitHub"], links.map(&:label)
+    assert_equal ["Open a pull request into ruby/master"], links.map(&:label)
     assert_equal "https://github.com/ruby/ruby/compare/master...jhawthorn:fix/a%20b?expand=1", links[0].url
-    assert_equal "https://github.com/jhawthorn/ruby/tree/fix/a%20b", links[1].url
   end
 
   def test_a_fork_with_another_name_is_named_in_full
@@ -56,6 +55,10 @@ class GitHubTest < Minitest::Test
     assert_equal ["Compare 1111111…2222222 on GitHub"], links.map(&:label)
   end
 
+  def test_a_deleted_branch_gets_none
+    assert_empty Outbox::GitHub.approval_links(own, branch("old", :deleted, staged: nil), nil)
+  end
+
   def test_no_links_off_github
     repo = FakeRepo.new("upstream", { "upstream" => "/srv/git/x.git" })
     assert_empty Outbox::GitHub.approval_links(repo, branch("x", :new, upstream: nil), "upstream/main")
@@ -65,7 +68,6 @@ class GitHubTest < Minitest::Test
     b = branch("topic", :new, upstream: nil)
     landed = Outbox::Repo::Landed.new(branch: b, trunk: "main", method: :merge, old: SHA1, new: SHA2)
     links = Outbox::GitHub.landed_links(own, landed)
-    assert_equal ["https://github.com/jhawthorn/serviette/compare/#{SHA1}...#{SHA2}",
-                  "https://github.com/jhawthorn/serviette/commits/main"], links.map(&:url)
+    assert_equal ["https://github.com/jhawthorn/serviette/compare/#{SHA1}...#{SHA2}"], links.map(&:url)
   end
 end

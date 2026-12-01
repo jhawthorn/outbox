@@ -212,9 +212,8 @@ class AppEditTest < OutboxTest::RepoCase
     assert_includes page, %(action="/repos/demo/branches/main/commits/#{a}/extract")
     assert_includes page, %(name="to" value="add-a")
     assert_includes page, "based on <b>upstream/main</b>"
-    assert_includes page, "Remove it from <b>main</b>"
 
-    res = post("/repos/demo/branches/main/commits/#{a}/extract", { "expected" => staged, "to" => " add-a ", "drop" => "1" })
+    res = post("/repos/demo/branches/main/commits/#{a}/extract", { "expected" => staged, "to" => " add-a " })
     assert_equal 303, res.status, res.body[0, 300]
     assert_equal "http://example.org/repos/demo/branches/add-a", res.location
     assert_equal a, rev(@repo.path, "refs/heads/add-a")
@@ -223,9 +222,7 @@ class AppEditTest < OutboxTest::RepoCase
 
     res = post("/repos/demo/branches/main/commits/#{staged}/extract", { "expected" => staged, "to" => "add-a" })
     assert_equal 422, res.status
-    assert_includes res.body, "already a branch named add-a"
-    res = post("/repos/demo/branches/main/commits/#{staged}/extract", { "expected" => staged, "to" => "copy-b" })
-    assert_equal 303, res.status, "without drop, a copy"
+    assert_includes res.body, "add-a"
     assert_equal ["Add b"], subjects
   end
 

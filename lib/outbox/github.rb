@@ -49,8 +49,8 @@ module Outbox
 
     # What an approval of b (Repo::Branch, as it was before it was pushed)
     # can be followed by, as Links: a pull request into pr_base
-    # ("remote/branch", or nil for none), and the branch or what changed on
-    # it.
+    # ("remote/branch", or nil for none), and what the push changed on a
+    # branch that was upstream already.
     def self.approval_links(repo, b, pr_base)
       push_url = repo.remotes[repo.push_remote]
       home = repository(push_url) or return []
@@ -60,23 +60,17 @@ module Outbox
         url = pull_request_url(repo.remotes[remote], base, push_url, b.name)
         links << Link.new("Open a pull request into #{pr_base}", url) if url
       end
-      case b.status
-      when :new
-        links << Link.new("View #{b.name} on GitHub", "#{base_url(home)}/tree/#{path(b.name)}")
-      when :ready, :diverged
+      if b.staged && b.upstream
         links << Link.new("Compare #{b.upstream[0, 7]}…#{b.staged[0, 7]} on GitHub", "#{base_url(home)}/compare/#{b.upstream}...#{b.staged}")
-      when :deleted
-        links << Link.new("Branches on GitHub", "#{base_url(home)}/branches")
       end
       links
     end
 
     # What an approval into a trunk can be followed by (Repo::Landed): what
-    # it changed there, and the trunk's history.
+    # it changed there.
     def self.landed_links(repo, l)
       home = repository(repo.remotes[repo.push_remote]) or return []
-      [Link.new("Compare #{l.old[0, 7]}…#{l.new[0, 7]} on GitHub", "#{base_url(home)}/compare/#{l.old}...#{l.new}"),
-       Link.new("#{l.trunk} history on GitHub", "#{base_url(home)}/commits/#{path(l.trunk)}")]
+      [Link.new("Compare #{l.old[0, 7]}…#{l.new[0, 7]} on GitHub", "#{base_url(home)}/compare/#{l.old}...#{l.new}")]
     end
   end
 end
