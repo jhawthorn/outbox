@@ -181,7 +181,7 @@ test("a commit is moved to a branch of its own", async ({ page }) => {
   const name = page.getByRole("textbox", { name: "New branch name" });
   await expect(name).toBeFocused();
   await expect(name).toHaveValue("add-two");
-  await expect(page.locator("form.extract:visible")).toContainText("made again on upstream/main");
+  await expect(page.locator("form.extract:visible")).toContainText("based on upstream/main");
 
   // Escape puts the commit back as it was.
   await page.keyboard.press("Escape");

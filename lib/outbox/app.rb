@@ -1129,9 +1129,9 @@ module Outbox
       end
     end
 
-    # Move one of the branch's own commits to a new branch of its own (to),
-    # made again where the branch forks off its base; with drop, out of
-    # this one too. Goes to the new branch.
+    # Cherry-pick one of the branch's own commits onto a new branch (to),
+    # based where the branch forks off its base, and with drop, remove it
+    # from this branch. Redirects to the new branch.
     post "/repos/:name/branches/*/commits/:sha/extract" do
       repo = Repo.find!(params[:name])
       branch = repo.branch(params[:splat].first)

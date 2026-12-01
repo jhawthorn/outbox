@@ -211,8 +211,8 @@ class AppEditTest < OutboxTest::RepoCase
     assert_includes page, %(data-reword="extract-#{a}")
     assert_includes page, %(action="/repos/demo/branches/main/commits/#{a}/extract")
     assert_includes page, %(name="to" value="add-a")
-    assert_includes page, "made again on <b>upstream/main</b>"
-    assert_includes page, "Take it out of <b>main</b>, making the commits after it again"
+    assert_includes page, "based on <b>upstream/main</b>"
+    assert_includes page, "Remove it from <b>main</b>"
 
     res = post("/repos/demo/branches/main/commits/#{a}/extract", { "expected" => staged, "to" => " add-a ", "drop" => "1" })
     assert_equal 303, res.status, res.body[0, 300]

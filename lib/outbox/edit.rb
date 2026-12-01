@@ -275,14 +275,14 @@ module Outbox
       begin
         tip, = replay(onto, [Step.new(:pick, c.sha)], identity)
       rescue Conflict => e
-        raise Conflict.new("#{c.short[0, 7]} “#{c.subject}” cannot stand alone on #{ref || onto[0, 10]}: " \
-                           "it conflicts in #{e.paths.join(", ")}, so it needs the commits before it.", c.sha, e.paths)
+        raise Conflict.new("#{c.short[0, 7]} “#{c.subject}” doesn't apply to #{ref || onto[0, 10]} without the commits before it " \
+                           "(conflicts in #{e.paths.join(", ")}).", c.sha, e.paths)
       end
       raise ArgumentError, "#{c.short[0, 7]} “#{c.subject}” changes nothing on #{ref || onto[0, 10]}" if tip == onto
       what = "Moved #{c.short[0, 7]} “#{c.subject}” to a new branch, #{to}"
       return [create_branch!(to, tip, by:, description: what), nil] unless drop
       if s.commits.size == 1 && b.status == :new
-        raise ArgumentError, "#{c.short[0, 7]} is the only commit of #{b.name}, which is not upstream yet: there would be nothing left of it"
+        raise ArgumentError, "#{c.short[0, 7]} is the only commit on #{b.name}, which isn't upstream yet, so removing it would leave #{b.name} empty"
       end
       plan = s.commits.map { |x| Step.new(x.sha == c.sha ? :drop : :pick, x.sha) }
       left, rewritten, emptied = replay(s.onto, plan, identity)

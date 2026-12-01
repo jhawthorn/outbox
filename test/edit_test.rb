@@ -333,7 +333,7 @@ class EditTest < OutboxTest::RepoCase
     b = stage_commit("a.txt", "two\n", "Change a")
     before = staged
     e = assert_raises(Outbox::Repo::Conflict) { extract(b, "change-a") }
-    assert_includes e.message, "cannot stand alone on upstream/main"
+    assert_includes e.message, "doesn't apply to upstream/main without the commits before it"
     assert_equal before, staged
     refute ref_exists?(@repo.path, "refs/heads/change-a")
   end
@@ -356,7 +356,7 @@ class EditTest < OutboxTest::RepoCase
     t = commit(@stage, "t.txt", "t\n", "Add t")
     push(@stage, "topic")
     e = assert_raises(ArgumentError) { @repo.extract!("topic", sha: t, to: "t2", expected: t, identity: @me, by: "rev") }
-    assert_includes e.message, "nothing left of it"
+    assert_includes e.message, "would leave topic empty"
     tip, = @repo.extract!("topic", sha: t, to: "t2", expected: t, identity: @me, by: "rev", drop: false)
     assert_equal t, tip
   end
