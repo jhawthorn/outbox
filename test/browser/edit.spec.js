@@ -250,3 +250,22 @@ test("a file is edited where it is browsed", async ({ page }) => {
   await page.goto("/repos/edit-browse/branches/main");
   await expect(subjects(page)).toHaveText(["Say what ends", "Add three", "Add two", "Add one"]);
 });
+
+test("a branch upstream moved under is rebased onto it, and that can be undone", async ({ page }) => {
+  await page.goto("/repos/edit-rebase/branches/main");
+  await mounted(page);
+  await expect(page.locator("h1 .badge")).toHaveText("diverged");
+  const offer = page.locator("form.base-update");
+  await expect(offer).toContainText("upstream/main has 1 newer commit");
+  await offer.getByRole("button", { name: "Rebase onto upstream/main" }).click();
+
+  await expect(page.locator("h1 .badge")).toHaveText("ready");
+  await expect(subjects(page)).toHaveText(["Add two", "Add one"]);
+  await expect(page.locator(".history .commit.base")).toContainText("Upstream change");
+  await expect(page.locator(".panel.edited")).toContainText("Rebased onto upstream/main");
+  await expect(page.locator("form.base-update")).toHaveCount(0);
+
+  await page.locator(".panel.edited").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("h1 .badge")).toHaveText("diverged");
+  await expect(page.locator("form.base-update")).toBeVisible();
+});

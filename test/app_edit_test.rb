@@ -226,6 +226,27 @@ class AppEditTest < OutboxTest::RepoCase
     assert_equal ["Add b"], subjects
   end
 
+  def test_a_branch_upstream_moved_under_offers_a_rebase
+    a = stage_commit("a.txt", "a\n", "Add a")
+    refute_includes get("/repos/demo/branches/main"), "/branches/main/rebase"
+    up = upstream_commit
+    @repo.fetch!
+    page = get("/repos/demo/branches/main")
+    assert_includes page, %(action="/repos/demo/branches/main/rebase")
+    assert_includes page, %(name="onto" value="#{up}")
+    assert_includes page, "Rebase onto upstream/main</button>"
+    assert_includes page, "<b>upstream/main</b> has 1 newer commit"
+
+    assert_equal 422, post("/repos/demo/branches/main/rebase", { "expected" => a, "onto" => a }).status
+    res = post("/repos/demo/branches/main/rebase", { "expected" => a, "onto" => up })
+    assert_equal 303, res.status
+    assert_equal up, rev(@repo.path, "main~1")
+    assert_equal :ready, status_of
+    page = get("/repos/demo/branches/main")
+    refute_includes page, "/branches/main/rebase"
+    assert_includes page, "Rebased onto upstream/main #{up[0, 7]}, 1 newer commit"
+  end
+
   def test_undo
     a = stage_commit("a.txt", "a\n", "Add a")
     post("/repos/demo/branches/main/commits/#{a}/reword", { "expected" => staged, "message" => "Reworded" })

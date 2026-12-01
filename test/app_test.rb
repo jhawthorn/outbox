@@ -1196,6 +1196,7 @@ class AppTest < OutboxTest::RepoCase
     assert_includes body, %(<b>Rebase onto main</b><span class="how">It conflicts with main in t.txt.</span>)
     assert_includes body, %(<input type="radio" name="method" value="push" checked>)
     assert_includes body, "which has 1 newer commit (now <code>#{rev(@upstream, "main")[0, 10]}</code>). It conflicts with this branch in <code>t.txt</code>"
+    refute_includes body, "/branches/topic/rebase", "approving rebases it; no second button for that"
   end
 
   def test_a_branch_without_a_trunk_is_only_pushed

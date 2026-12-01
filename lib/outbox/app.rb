@@ -1096,6 +1096,9 @@ module Outbox
       if (@landing = @repo.landing(@branch))
         @landing_default = Repo::METHODS.map(&:to_s).find { |m| !@landing.refusal(m.to_sym) } || "push"
       end
+      # A branch going into a trunk is rebased by approving it, so it is not
+      # offered a rebase of its own beside that.
+      @base_update = @repo.base_update(@branch, rewrite: @rewrite) if @stack && !@landing
       erb :branch
     end
 
@@ -1149,6 +1152,16 @@ module Outbox
       edit = repo.rewrite!(branch, steps:, expected: expected_tip!, identity: editor_identity, by: reviewer)
       hub.edited(repo)
       redirect after_edit_url(repo, edit, params[:back])
+    end
+
+    # Rebase the branch's own commits onto onto, the newer tip of what
+    # they build on that the page offered (Repo#base_update).
+    post "/repos/:name/branches/*/rebase" do
+      repo = Repo.find!(params[:name])
+      branch = repo.branch(params[:splat].first)
+      repo.rebase_onto_base!(branch, expected: expected_tip!, onto: params[:onto].to_s, identity: editor_identity, by: reviewer)
+      hub.edited(repo)
+      redirect branch_url(repo, branch.name)
     end
 
     # Put the branch back as it was before the last edit.

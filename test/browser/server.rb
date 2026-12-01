@@ -33,6 +33,8 @@
 #   edit-diff, edit-new, edit-commit, edit-menu, edit-refused, edit-browse, edit-extract
 #             three staged commits on main, for edit.spec.js, one
 #             repository a test.
+#   edit-rebase  two staged commits on main and upstream moved underneath
+#             them, for the rebase in edit.spec.js.
 #   trunk-rebase, trunk-merge
 #             main is the trunk; a topic branch off it (trunk-merge has two),
 #             and upstream's main moved on since, for actions.spec.js.
@@ -166,6 +168,14 @@ def seed(dir)
     stage(work, "Add two\n\nTwo is the second.\n", "two.txt" => "two\n")
     stage(work, "Add three", "three.txt" => "three\n", "one.txt" => "one\nuno\neins\nand a bit\n")
   end
+
+  upstream, up_work = make_upstream(dir, "edit-rebase", "README" => "hello\n")
+  work = add_repo(dir, "edit-rebase", upstream)
+  stage(work, "Add one", "one.txt" => "one\n")
+  stage(work, "Add two", "two.txt" => "two\n")
+  commit(up_work, "Upstream change", "other.txt" => "upstream\n")
+  git("push", "--quiet", "origin", "main", chdir: up_work)
+  Outbox::Repo.find!("edit-rebase").fetch!
 
   upstream, = make_upstream(dir, "discard", "README" => "hello\n")
   stage(add_repo(dir, "discard", upstream), "Discard me", "README" => "discarded\n")

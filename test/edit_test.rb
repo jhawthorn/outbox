@@ -363,6 +363,106 @@ class EditTest < OutboxTest::RepoCase
     assert_equal "upstream/main", @repo.pull_request_base("topic")
   end
 
+  # Upstream moves on under the staged commits: one more commit on main
+  # that the staged branch lacks.
+  def move_upstream(file = "up.txt", content = "upstream\n", message = "Upstream change")
+    sha = upstream_commit(file, content, message)
+    @repo.fetch!
+    sha
+  end
+
+  def rebase_onto_base(onto:, branch: "main", expected: rev(@repo.path, "refs/heads/#{branch}"))
+    @repo.rebase_onto_base!(branch, expected:, onto:, identity: @me, by: "rev")
+  end
+
+  def test_a_branch_upstream_moved_under_is_rebased_onto_upstream
+    a, b = stage_commit("a.txt", "a\n", "Add a"), stage_commit("b.txt", "b\n", "Add b")
+    assert_nil @repo.base_update("main"), "upstream has not moved"
+    up = move_upstream
+    assert_equal :diverged, status_of
+    u = @repo.base_update("main")
+    assert_equal "upstream/main", u.ref
+    assert_equal up, u.tip
+    assert_equal 1, u.newer
+
+    edit = rebase_onto_base(onto: up)
+    assert_equal :ready, status_of
+    assert_equal ["Add b", "Add a"], subjects
+    assert_equal up, rev(@repo.path, "main~2")
+    assert_equal "Test", git("log", "-1", "--format=%an", "main", chdir: @repo.path).strip
+    assert_equal "Rev Iewer rev@example.com", git("log", "-1", "--format=%cn %ce", "main", chdir: @repo.path).strip
+    assert_equal "Rebased onto upstream/main #{up[0, 7]}, 1 newer commit", edit.description
+    assert_equal({ a => rev(@repo.path, "main~1"), b => staged }, edit.rewritten)
+    assert_equal edit.description, @repo.last_edit("main").description
+    assert(@repo.comments(b).any? { |cm| cm.description.include?("main is now #{staged}") })
+    assert_nil @repo.base_update("main"), "nothing newer now"
+  end
+
+  def test_a_new_branch_is_rebased_onto_its_nearest_base
+    git("checkout", "--quiet", "-b", "topic", chdir: @stage)
+    commit(@stage, "t.txt", "t\n", "Add t")
+    push(@stage, "topic")
+    up = move_upstream
+    u = @repo.base_update("topic")
+    assert_equal "upstream/main", u.ref
+    rebase_onto_base(branch: "topic", onto: up)
+    assert_equal up, rev(@repo.path, "topic~1")
+    assert_equal :new, status_of("topic")
+  end
+
+  def test_a_commit_upstream_now_has_is_dropped_by_the_rebase
+    # As when an earlier push it built on was approved rebased: the same
+    # patch and message, a different sha.
+    stage_commit("same.txt", "same\n", "Add same")
+    stage_commit("b.txt", "b\n", "Add b")
+    upstream_commit("other.txt", "other\n", "Add other")
+    up = move_upstream("same.txt", "same\n", "Add same")
+    assert_equal :diverged, status_of
+    edit = rebase_onto_base(onto: up)
+    assert_equal ["Add b"], subjects
+    assert_equal up, rev(@repo.path, "main~1")
+    assert_includes edit.description, "(1 commit left empty dropped)"
+  end
+
+  def test_a_rebase_that_conflicts_changes_nothing
+    a = stage_commit("README", "mine\n", "Change README")
+    up = move_upstream("README", "theirs\n", "Change README upstream")
+    e = assert_raises(Outbox::Repo::Conflict) { rebase_onto_base(onto: up) }
+    assert_includes e.message, "main cannot be rebased onto upstream/main"
+    assert_includes e.message, "README"
+    assert_equal a, staged
+  end
+
+  def test_a_rebase_onto_what_the_reviewer_did_not_see_is_refused
+    a = stage_commit
+    up = move_upstream
+    assert_raises(Outbox::GitError) { rebase_onto_base(onto: a) }
+    assert_raises(Outbox::GitError) { rebase_onto_base(onto: up, expected: up) }
+    assert_equal a, staged
+  end
+
+  def test_a_branch_that_rewrites_upstreams_commits_is_not_offered_a_rebase
+    upstream_commit("a.txt", "a\n", "Add a")
+    @repo.fetch!
+    git("pull", "--quiet", "--rebase", chdir: @stage)
+    git("commit", "--quiet", "--amend", "-m", "Add a, reworded", chdir: @stage)
+    push(@stage, "main", force: true)
+    assert_equal :diverged, status_of
+    assert_nil @repo.base_update("main")
+  end
+
+  def test_a_branch_stacked_on_another_is_not_offered_a_rebase_onto_the_base
+    git("checkout", "--quiet", "-b", "topic1", chdir: @stage)
+    commit(@stage, "t1.txt", "t1\n", "Add t1")
+    push(@stage, "topic1")
+    @repo.approve!("topic1")
+    @repo.fetch!
+    commit(@stage, "t2.txt", "t2\n", "Add t2")
+    push(@stage, "topic1:topic2")
+    move_upstream
+    assert_nil @repo.base_update("topic2"), "rebasing its own commit onto main would lose t1"
+  end
+
   def test_identity
     assert_equal "Jo Doe <jo@example.com>", Outbox::Repo::Identity.for("jo", "Jo Doe <jo@example.com>").to_s
     assert_equal "jo <outbox@localhost>", Outbox::Repo::Identity.for("jo", nil).to_s

@@ -148,6 +148,19 @@ module Outbox
       end
     end
 
+    # A newer tip of the branch a branch's own commits build on, which they
+    # could be rebased onto: ref, as "remote/branch", its tip, and newer,
+    # how many commits it has that the branch lacks.
+    class BaseUpdate
+      attr_reader :ref, :tip, :newer
+
+      def initialize(ref:, tip:, newer:)
+        @ref = ref
+        @tip = tip
+        @newer = newer
+      end
+    end
+
     # One file an edit changes: the file at path gets content.
     class FileChange
       attr_reader :path, :content
@@ -282,6 +295,59 @@ module Outbox
       tip
     end
 
+    # Whether the branch's own commits could be rebased onto a newer tip of
+    # what they build on (BaseUpdate), or nil. That is upstream's version of
+    # the branch when upstream has moved on under it, else the branch's
+    # nearest base. Only when the commits build on that ref's history: a
+    # branch stacked on another, or one already upstream that builds on its
+    # own upstream commits, would lose those commits moved onto the base.
+    # Nor when the branch is diverged because it reworks upstream's
+    # commits (rewrite, which the caller may have already; :compute to
+    # work it out), since replaying the rework onto the originals is not
+    # a rebase. A staged commit that is the same patch as one upstream
+    # now has is fine: the replay drops it, as git rebase does.
+    def base_update(branch, rewrite: :compute)
+      b = resolve(branch)
+      return nil unless b.staged && b.pending?
+      s = stack(b)
+      return nil if s.empty?
+      if b.status == :diverged && !b.rebased?
+        rewrite = self.rewrite(b) if rewrite == :compute
+        return nil if rewrite.nil? || rewrite.changed.any?
+        ref = "#{push_remote}/#{b.name}"
+      else
+        ref, = nearest_base(b.staged)
+        return nil unless ref
+      end
+      tip = git("rev-parse", "--verify", "--quiet", "#{REMOTES_PREFIX}#{ref}^{commit}", ok: [0, 1]).strip
+      return nil if tip.empty? || tip == s.onto
+      return nil unless ancestor?(s.onto, tip) && !ancestor?(tip, b.staged)
+      BaseUpdate.new(ref:, tip:, newer: count("#{s.onto}..#{tip}"))
+    rescue ArgumentError
+      nil
+    end
+
+    # Rebase the branch's own commits onto onto, the newer tip of what they
+    # build on that the reviewer was offered (base_update), as git rebase
+    # would: each made again, keeping its author, date and message, and
+    # dropped if that leaves it with nothing. expected is the branch's tip
+    # the reviewer saw. Refused if either has moved since, or a commit does
+    # not apply (Conflict). Returns the Edit.
+    def rebase_onto_base!(branch, expected:, onto:, identity:, by:)
+      b = resolve(branch)
+      check_sha!(b, "changed", "deleted", expected, b.staged)
+      u = base_update(b) or raise ArgumentError, "#{b.name} already builds on the newest of what it builds on"
+      raise GitError, "#{u.ref} moved since you looked (saw #{onto.to_s[0, 10]}, now #{u.tip[0, 10]}). Look again." unless u.tip == onto
+      s = stack(b)
+      begin
+        tip, rewritten, emptied = replay(u.tip, s.commits.map { |c| Step.new(:pick, c.sha) }, identity)
+      rescue Conflict => e
+        raise Conflict.new("#{b.name} cannot be rebased onto #{u.ref}: #{e.message}. Rebase it by hand and push it again.", e.sha, e.paths)
+      end
+      what = "Rebased onto #{u.ref} #{u.tip[0, 7]}, #{u.newer == 1 ? "1 newer commit" : "#{u.newer} newer commits"}"
+      move!(b.name, tip, b.staged, by:, description: with_emptied(what, emptied), rewritten:, emptied:)
+    end
+
     # For each file the branch's own commits change, the newest of them
     # to do so: { path => sha }. Where an edit of the file most likely
     # belongs.
@@ -342,6 +408,9 @@ module Outbox
     end
 
     private
+
+    # Whether commit a is in b's history (or is b).
+    def ancestor?(a, b) = git("merge-base", a, b, ok: [0, 1]).strip == a
 
     def pluralize_commits(n) = n == 1 ? "1 commit" : "#{n} commits"
 

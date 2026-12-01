@@ -23,6 +23,14 @@
     <% elsif @landing %>
       <div class="note landing<%= " conflicts" if @landing.conflicts.any? %>"><%= landing_note(@landing) %></div>
     <% end %>
+    <% if @base_update %>
+      <form class="base-update" method="post" action="<%= branch_url(@repo, @branch.name) %>/rebase" data-edit>
+        <input type="hidden" name="expected" value="<%= @branch.staged %>">
+        <input type="hidden" name="onto" value="<%= @base_update.tip %>">
+        <span class="muted"><b><%= h @base_update.ref %></b> has <%= pluralize(@base_update.newer, "newer commit") %> (now <code><%= short(@base_update.tip) %></code>).</span>
+        <button type="submit" title="Make <%= h @branch.name %>'s own commits again on <%= h @base_update.ref %>'s <%= short(@base_update.tip) %>, as an edit you can undo">Rebase onto <%= h @base_update.ref %></button>
+      </form>
+    <% end %>
   </div>
   <% if @branch.pending? %>
     <div class="actions">

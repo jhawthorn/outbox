@@ -335,6 +335,17 @@ any push: it waits for review, and nothing reaches upstream until it is approved
   in one `update-ref --stdin` transaction, so a push to either in the meantime cancels the
   whole thing. A commit that depends on earlier ones conflicts, and nothing changes. Undo
   on the original branch puts the commit back; the new branch stays.
+- **Rebasing onto what it builds on.** When what the branch's own commits build on has
+  moved on, the review panel says how far, with Rebase onto `<ref>`, which makes them
+  again on its tip, as `git rebase` would: each keeping its author, date and message, and
+  one that is then empty (its change is upstream already) dropped. That is upstream's
+  version of the branch when upstream moved on under it, so approving it is a plain push
+  rather than a force; for a branch upstream does not have, its nearest base. It is not
+  offered when the commits do not build on that ref's history (a branch stacked on
+  another, whose commits a move onto the base would lose), when the branch reworks
+  commits upstream has (range-diff pairs one as changed), nor for a branch going into a
+  trunk, which approving rebases. A commit that no longer applies refuses the whole
+  thing, naming the commit and files; that one is rebased by hand and pushed again.
 - **Undo.** While an edit is the branch's last move, its page says what it did, with Undo,
   which puts the tip back.
 
