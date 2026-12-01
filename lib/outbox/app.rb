@@ -845,7 +845,8 @@ module Outbox
 
     post "/repos/:name/dismiss" do
       repo = Repo.find!(params[:name])
-      hub.dismiss(repo)
+      landed = params[:landed].to_s
+      hub.dismiss(repo, landed: landed.empty? ? nil : (landed == "all" ? :all : Integer(landed, 10)))
       redirect(params[:back] || repo_url(repo))
     end
 

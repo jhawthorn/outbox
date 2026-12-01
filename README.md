@@ -101,6 +101,8 @@ podman compose exec -u outbox outbox bin/outbox add myapp git@github.com:you/mya
   own commits, and rewording, squashing, moving and dropping those commits (Editing, below).
 - `lib/outbox/merge.rb` — approving a new branch into its trunk, as a merge commit or
   rebased onto it (Approving into a trunk, below).
+- `lib/outbox/github.rb` — where to go on GitHub after an approval (After approving,
+  below).
 - `lib/outbox/browse.rb` — what the browsing pages read: branch names in URLs, history,
   the file list, `git grep`, `git blame`, every ref with its tip.
 - `lib/outbox/diff.rb` — parses a patch for the summary: files, status, counts, and
@@ -199,6 +201,23 @@ cleanly as a whole but not commit by commit is only found out on approving, and 
 then, naming the commit.
 
 `bin/outbox approve <name> <branch> --rebase` (or `--merge`) does the same from the shell.
+
+## After approving
+
+Approving goes back to the repository's Review page, which says, once the push is made,
+what was approved, with where to go next when the push remote is on github.com:
+
+- **Open a pull request**, for a branch pushed under its own name, into the base it was
+  shown against (`compare/<base>...<branch>?expand=1`; across forks,
+  `<owner>:<branch>`). The base is read before the push, as the nearest base (`ruby/master`
+  for a fork's topic branch), and none is offered when that is the branch itself
+  upstream, as for `main` pushed to `main`. For a branch that was already upstream,
+  GitHub's page shows the pull request already open, if there is one.
+- **Compare**, `<old>...<new>`, what the push changed, for a branch that was upstream
+  already, and for a trunk an approval went into; for a new branch, the branch itself.
+
+These are kept, the last five, until dismissed, unlike the quiet "last did X" line,
+which the next fetch replaces. Remotes elsewhere get the same notice without links.
 
 ## Review comments
 

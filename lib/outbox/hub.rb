@@ -12,28 +12,39 @@ module Outbox
     # How often the timer looks for repositories due a fetch.
     FETCH_CHECK = 60
 
+    # How a job ended. links: where to go after an approval
+    # (GitHub::Link), and id tells approvals apart, to dismiss one.
     class Result
-      attr_reader :job, :branch, :ok, :message, :finished_at
+      attr_reader :job, :branch, :ok, :message, :finished_at, :links, :id
 
-      def initialize(job:, branch:, ok:, message:, finished_at:)
+      def initialize(job:, branch:, ok:, message:, finished_at:, links: [], id: nil)
         @job = job
         @branch = branch
         @ok = ok
         @message = message
         @finished_at = finished_at
+        @links = links
+        @id = id
       end
 
       def ok? = ok
     end
 
+    # How many approvals a repository's page keeps saying were made, with
+    # where to go next, until they are dismissed.
+    LANDED_KEPT = 5
+
     # Immutable snapshot of what a repo's actor is doing. Replaced wholesale
     # by the event thread, so readers always see a consistent picture.
     # fetches_queued counts the fetches sent and not yet started, and
     # fetched_at is when the last fetch finished, whether or not it worked.
+    # landed is the approvals that went through, newest first: unlike last,
+    # a fetch does not replace them, as they say where to go next.
     class Status
-      attr_reader :job, :branch, :progress, :started_at, :queued, :last, :fetches_queued, :fetched_at
+      attr_reader :job, :branch, :progress, :started_at, :queued, :last, :fetches_queued, :fetched_at, :landed
 
-      def initialize(job: nil, branch: nil, progress: nil, started_at: nil, queued: 0, last: nil, fetches_queued: 0, fetched_at: nil)
+      def initialize(job: nil, branch: nil, progress: nil, started_at: nil, queued: 0, last: nil, fetches_queued: 0, fetched_at: nil,
+                     landed: [])
         @job = job
         @branch = branch
         @progress = progress
@@ -42,6 +53,7 @@ module Outbox
         @last = last
         @fetches_queued = fetches_queued
         @fetched_at = fetched_at
+        @landed = landed
       end
 
       def running? = !job.nil?
@@ -49,7 +61,7 @@ module Outbox
       def elapsed  = started_at ? (Time.now - started_at).round : 0
 
       def with(**changes)
-        Status.new(job:, branch:, progress:, started_at:, queued:, last:, fetches_queued:, fetched_at:, **changes)
+        Status.new(job:, branch:, progress:, started_at:, queued:, last:, fetches_queued:, fetched_at:, landed:, **changes)
       end
     end
 
@@ -61,6 +73,7 @@ module Outbox
       @status = {}
       @mutex = Mutex.new
       @started_at = Time.now
+      @landed_ids = 0
       @fetch_every = fetch_every
       @drain = Thread.new { drain }
       @drain.name = "outbox-events"
@@ -129,11 +142,17 @@ module Outbox
     end
 
     # Clear a failed result so its notice stops showing. A success is left
-    # alone: it is only the quiet "last did X" line.
-    def dismiss(repo)
+    # alone: it is only the quiet "last did X" line. Given landed, the id
+    # of an approval (Result#id), clear that from the approvals shown
+    # instead, or all of them for :all.
+    def dismiss(repo, landed: nil)
       @mutex.synchronize do
         s = @status[repo.name]
-        @status[repo.name] = s.with(last: nil) if s&.last && !s.last.ok?
+        if s && landed
+          @status[repo.name] = s.with(landed: landed == :all ? [] : s.landed.reject { |r| r.id == landed })
+        elsif s&.last && !s.last.ok?
+          @status[repo.name] = s.with(last: nil)
+        end
       end
       @notifier.publish(repo.name, :status)
     end
@@ -243,8 +262,10 @@ module Outbox
             when :progress
               s.with(progress: rest[0])
             when :finished
-              job, branch, ok, message = rest
+              job, branch, ok, message, links = rest
               now = Time.now
+              result = Result.new(job:, branch:, ok:, message:, finished_at: now, links: links || [], id: @landed_ids += 1)
+              landed = ok && %i[approve merge].include?(job) ? [result, *s.landed].first(LANDED_KEPT) : s.landed
               # A fetch that worked clears a failed fetch, but leaves another
               # job's failure showing until it is dismissed. Fetching does
               # not undo a failed approval, and most fetches are now ones
@@ -252,8 +273,8 @@ module Outbox
               kept = job == :fetch && ok && s.last && !s.last.ok? && s.last.job != :fetch
               s.with(job: nil, branch: nil, progress: nil, started_at: nil,
                      queued: [s.queued - 1, 0].max,
-                     last: kept ? s.last : Result.new(job:, branch:, ok:, message:, finished_at: now),
-                     fetched_at: job == :fetch ? now : s.fetched_at)
+                     last: kept ? s.last : result,
+                     fetched_at: job == :fetch ? now : s.fetched_at, landed:)
             else
               s
             end

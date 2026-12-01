@@ -368,6 +368,13 @@ class EditTest < OutboxTest::RepoCase
     assert_equal a, rev(@repo.path, "refs/heads/just-a")
   end
 
+  def test_a_pull_request_goes_into_the_nearest_base_but_not_the_branch_itself
+    stage_commit
+    assert_nil @repo.pull_request_base("main")
+    git("push", "--quiet", "origin", "main:refs/heads/topic", chdir: @stage)
+    assert_equal "upstream/main", @repo.pull_request_base("topic")
+  end
+
   def test_identity
     assert_equal "Jo Doe <jo@example.com>", Outbox::Repo::Identity.for("jo", "Jo Doe <jo@example.com>").to_s
     assert_equal "jo <outbox@localhost>", Outbox::Repo::Identity.for("jo", nil).to_s

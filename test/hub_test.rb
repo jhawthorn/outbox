@@ -153,6 +153,32 @@ class HubTest < OutboxTest::RepoCase
     assert @hub.status(@repo).last.ok?, "a success is not dismissed"
   end
 
+  def test_an_approval_is_kept_to_say_where_to_go_until_dismissed
+    stage_commit
+    @hub.approve(@repo, "main")
+    wait_idle
+    first = @hub.status(@repo).landed.first
+    assert_equal :approve, first.job
+    assert_equal "main", first.branch
+    assert_empty first.links, "a local upstream is not on GitHub"
+    @hub.fetch(@repo)
+    wait_idle
+    assert_equal :fetch, @hub.status(@repo).last.job
+    assert_equal [first], @hub.status(@repo).landed, "a fetch does not replace it"
+
+    stage_commit("b.txt", "b\n", "Another")
+    @hub.approve(@repo, "main")
+    @hub.approve(@repo, "nope")
+    wait_idle
+    landed = @hub.status(@repo).landed
+    assert_equal 2, landed.size, "failures are not kept"
+    @hub.dismiss(@repo, landed: first.id)
+    assert_equal [landed.first], @hub.status(@repo).landed
+    refute_nil @hub.status(@repo).last, "dismissing an approval leaves the failure"
+    @hub.dismiss(@repo, landed: :all)
+    assert_empty @hub.status(@repo).landed
+  end
+
   def test_jobs_queue_in_order_on_one_actor
     staged = stage_commit
     @hub.fetch(@repo)

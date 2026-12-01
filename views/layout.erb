@@ -638,6 +638,10 @@
                     box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
   .panel.outdated button { margin-left: 8px; }
 
+  /* An approval that went through, and where to go next (views/_job_status.erb). */
+  .panel.landed { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+                  border-left: 4px solid var(--ok); }
+  .panel.landed .what { min-width: 0; overflow-wrap: anywhere; }
   /* --- Editing while reviewing (lib/outbox/edit.rb). --- */
   /* The branch's last move was an edit: what it did, and Undo. */
   .panel.edited { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;

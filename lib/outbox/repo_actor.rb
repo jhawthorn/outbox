@@ -10,7 +10,8 @@ module Outbox
   #          [:discard, branch, expected, expected_upstream, reviewer]  [:stop]
   # Events:  [name, :started, job, branch]
   #          [name, :progress, line]
-  #          [name, :finished, job, branch, ok, message]
+  #          [name, :finished, job, branch, ok, message, links]
+  #  links: GitHub::Links to follow an approval with, empty for anything else.
   module RepoActor
     # root and token come from the main Ractor rather than being read from
     # ENV in here.
@@ -30,14 +31,16 @@ module Outbox
         branch = args[0]
         events << [name, :started, job, branch]
         begin
-          message = perform(repo, job, args) { |line| events << [name, :progress, line] }
-          events << [name, :finished, job, branch, true, message]
+          message, links = perform(repo, job, args) { |line| events << [name, :progress, line] }
+          events << [name, :finished, job, branch, true, message, links || []]
         rescue StandardError => e
-          events << [name, :finished, job, branch, false, e.message]
+          events << [name, :finished, job, branch, false, e.message, []]
         end
       end
     end
 
+    # Returns what the job did in words, and for an approval, the links to
+    # follow it with.
     def self.perform(repo, job, args, &progress)
       case job
       when :fetch
@@ -45,12 +48,15 @@ module Outbox
         "fetched upstream"
       when :approve
         branch, force, expected, expected_upstream, reviewer = args
+        # Read before the push, while the branch is still told apart from
+        # what it builds on.
+        pr_base = repo.pull_request_base(branch)
         b = repo.approve!(branch, force: force, expected: expected, expected_upstream: expected_upstream)
-        "pushed #{branch} to upstream#{verdict(repo, b, reviewer, true)}"
+        ["pushed #{branch} to upstream#{verdict(repo, b, reviewer, true)}", links { GitHub.approval_links(repo, b, pr_base) }]
       when :merge
         branch, method, expected, expected_trunk, reviewer, identity = args
         landed = repo.merge!(branch, method:, expected:, expected_trunk:, identity: Repo::Identity.for(reviewer, identity))
-        "#{landed_text(landed)}#{landed_verdict(repo, landed, reviewer)}"
+        ["#{landed_text(landed)}#{landed_verdict(repo, landed, reviewer)}", links { GitHub.landed_links(repo, landed) }]
       when :discard
         branch, expected, expected_upstream, reviewer = args
         b = repo.discard!(branch, expected: expected, expected_upstream: expected_upstream)
@@ -58,6 +64,14 @@ module Outbox
       else
         raise ArgumentError, "unknown job #{job.inspect}"
       end
+    end
+
+    # Links to follow a job with. The job is done by now, so failing to
+    # make them only leaves them out.
+    def self.links
+      yield
+    rescue StandardError
+      []
     end
 
     # The review comment an approval or a discard leaves on what was

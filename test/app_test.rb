@@ -1042,6 +1042,28 @@ class AppTest < OutboxTest::RepoCase
     assert_equal :synced, status_of
   end
 
+  def test_an_approval_says_where_to_go_next_on_github
+    # The push remote is on GitHub as far as the outbox knows; git takes it
+    # to the local upstream.
+    git("config", "url.#{@upstream}.insteadOf", "https://github.com/me/demo.git", chdir: @repo.path)
+    git("remote", "set-url", "upstream", "https://github.com/me/demo.git", chdir: @repo.path)
+    staged = commit(@stage, "t.txt", "t\n", "Topic")
+    push(@stage, "HEAD:refs/heads/topic")
+    @request.post("/repos/demo/branches/topic/approve", params: { expected: staged, expected_upstream: "" })
+    wait_until("approve") { !Outbox.hub.status(@repo).busy? }
+    body = @request.get("/repos/demo").body
+    assert ref_exists?(@upstream, "refs/heads/topic"), body[/<div class="panel danger">.*?<\/pre>/m]
+    assert_equal staged, rev(@upstream, "refs/heads/topic")
+    assert_includes body, %(<div class="panel landed" role="status">)
+    assert_includes body, "pushed topic to upstream"
+    assert_includes body, %(href="https://github.com/me/demo/compare/main...topic?expand=1")
+    assert_includes body, "Open a pull request into upstream/main ↗"
+    assert_includes body, %(href="https://github.com/me/demo/tree/topic")
+    id = body[/name="landed" value="(\d+)"/, 1]
+    @request.post("/repos/demo/dismiss", params: { landed: id })
+    refute_includes @request.get("/repos/demo").body, "panel landed"
+  end
+
   def test_approve_and_discard_require_expected_sha
     staged = stage_commit
     %w[approve discard].each do |action|

@@ -19,7 +19,26 @@
       <button type="submit">Dismiss</button>
     </form>
   </div>
-<% elsif @status.last && defined?(quiet_success) && !quiet_success %>
+<% elsif @status.last && defined?(quiet_success) && !quiet_success && !@status.landed.include?(@status.last) %>
   <p class="muted job-done"><%= h @status.last.message %>, <%= time_ago(@status.last.finished_at) %>.</p>
+<% end %>
+<%# Approvals that went through, with where to go next: opening a pull %>
+<%# request, or what the push changed. Kept until dismissed. %>
+<% if defined?(quiet_success) && !quiet_success %>
+  <% @status.landed.each do |r| %>
+    <div class="panel landed" role="status">
+      <span class="what"><span class="badge ready">approved</span> <%= h r.message %>, <%= time_ago(r.finished_at) %>.</span>
+      <span class="actions">
+        <% r.links.each_with_index do |link, i| %>
+          <a class="button<%= " primary" if i.zero? %>" href="<%= h link.url %>" target="_blank" rel="noopener noreferrer"><%= h link.label %> ↗</a>
+        <% end %>
+        <form class="inline" method="post" action="<%= repo_url(@repo) %>/dismiss">
+          <input type="hidden" name="back" value="<%= h request.path %>">
+          <input type="hidden" name="landed" value="<%= r.id %>">
+          <button type="submit">Dismiss</button>
+        </form>
+      </span>
+    </div>
+  <% end %>
 <% end %>
 

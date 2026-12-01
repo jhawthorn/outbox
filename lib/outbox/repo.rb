@@ -717,6 +717,19 @@ module Outbox
       best.min_by { |_, _, own| own }&.first(2)
     end
 
+    # The base ("remote/branch") a pull request for the branch would go
+    # into, once it is pushed: the nearest base, unless that is the branch
+    # itself upstream (main pushed to main). nil for that, for a branch with
+    # nothing staged, and for one that shares no history with any base.
+    def pull_request_base(branch)
+      b = resolve(branch)
+      return nil unless b.staged
+      ref, = nearest_base(b.staged)
+      ref unless ref.nil? || ref == "#{push_remote}/#{b.name}"
+    rescue GitError
+      nil
+    end
+
     # Lines added and deleted by each of the first limit incoming commits,
     # as { sha => [added, deleted] }. Binary files count as nothing.
     def commit_stats(branch, limit: 200)
