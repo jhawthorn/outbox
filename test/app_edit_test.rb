@@ -205,6 +205,30 @@ class AppEditTest < OutboxTest::RepoCase
     assert_equal b, staged
   end
 
+  def test_moving_a_commit_to_a_new_branch
+    a, b = two
+    page = get("/repos/demo/branches/main")
+    assert_includes page, %(data-reword="extract-#{a}")
+    assert_includes page, %(action="/repos/demo/branches/main/commits/#{a}/extract")
+    assert_includes page, %(name="to" value="add-a")
+    assert_includes page, "made again on <b>upstream/main</b>"
+    assert_includes page, "Take it out of <b>main</b>, making the commits after it again"
+
+    res = post("/repos/demo/branches/main/commits/#{a}/extract", { "expected" => staged, "to" => " add-a ", "drop" => "1" })
+    assert_equal 303, res.status, res.body[0, 300]
+    assert_equal "http://example.org/repos/demo/branches/add-a", res.location
+    assert_equal a, rev(@repo.path, "refs/heads/add-a")
+    assert_equal ["Add b"], subjects
+    refute_equal b, staged
+
+    res = post("/repos/demo/branches/main/commits/#{staged}/extract", { "expected" => staged, "to" => "add-a" })
+    assert_equal 422, res.status
+    assert_includes res.body, "already a branch named add-a"
+    res = post("/repos/demo/branches/main/commits/#{staged}/extract", { "expected" => staged, "to" => "copy-b" })
+    assert_equal 303, res.status, "without drop, a copy"
+    assert_equal ["Add b"], subjects
+  end
+
   def test_undo
     a = stage_commit("a.txt", "a\n", "Add a")
     post("/repos/demo/branches/main/commits/#{a}/reword", { "expected" => staged, "message" => "Reworded" })

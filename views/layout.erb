@@ -665,6 +665,11 @@
                          background: var(--bg); color: var(--fg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   form.reword textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   form.reword .hint { font-size: 12.5px; }
+  form.extract { font-size: 14px; }
+  form.extract input[type=text] { display: block; width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+                                  background: var(--bg); color: var(--fg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  form.extract input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  form.extract .hint { margin: 0; }
   .commit.rewording .title, .commit.rewording .meta, .commit.rewording .commit-menu-button { display: none; }
   .commit.rewording form.reword { margin: 2px 0; }
   .commit-head.rewording .pad, .commit-head.rewording .commit-meta > :not(form.reword) { display: none; }
@@ -763,7 +768,8 @@ document.addEventListener("submit", async function (e) {
 });
 // A commit's message is edited in place of it (views/_commit_edit.erb):
 // Edit message shows the form, Cancel or Escape puts the message back, and
-// Ctrl+Enter (Cmd+Enter) saves.
+// Ctrl+Enter (Cmd+Enter) saves. Moving it to a new branch asks for the
+// branch's name the same way.
 (function () {
   function host(form) { return form.closest(".commit, .commit-head"); }
   function close(form) {
@@ -781,7 +787,7 @@ document.addEventListener("submit", async function (e) {
     if (menu) menu.hidePopover();
     form.hidden = false;
     host(form).classList.add("rewording");
-    var text = form.querySelector("textarea");
+    var text = form.querySelector("textarea, input[type=text]");
     text.focus({ preventScroll: true });
     text.setSelectionRange(text.value.length, text.value.length);
     text.scrollIntoView({ block: "nearest" });

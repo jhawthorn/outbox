@@ -173,6 +173,32 @@ test("commits are reworded, moved, folded together and dropped from the list", a
   await expect(subjects(page)).toHaveText(["Add three", "Add one"]);
 });
 
+test("a commit is moved to a branch of its own", async ({ page }) => {
+  await page.goto("/repos/edit-extract/branches/main");
+  await mounted(page);
+  await page.getByRole("button", { name: "Edit commit Add two", exact: true }).click();
+  await page.locator(".commit-menu:popover-open").getByRole("button", { name: "Move to a new branch…" }).click();
+  const name = page.getByRole("textbox", { name: "New branch name" });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("add-two");
+  await expect(page.locator("form.extract:visible")).toContainText("made again on upstream/main");
+
+  // Escape puts the commit back as it was.
+  await page.keyboard.press("Escape");
+  await expect(name).toBeHidden();
+  await page.getByRole("button", { name: "Edit commit Add two", exact: true }).click();
+  await page.locator(".commit-menu:popover-open").getByRole("button", { name: "Move to a new branch…" }).click();
+
+  // Enter moves it, to its new branch's page.
+  await name.fill("second");
+  await name.press("Enter");
+  await expect(page).toHaveURL(/\/repos\/edit-extract\/branches\/second$/);
+  await expect(subjects(page)).toHaveText(["Add two"]);
+  await page.goto("/repos/edit-extract/branches/main");
+  await expect(subjects(page)).toHaveText(["Add three", "Add one"]);
+  await expect(page.locator(".panel.edited")).toContainText("to a new branch, second");
+});
+
 test("an edit that cannot be made says why and changes nothing", async ({ page }) => {
   await page.goto("/repos/edit-refused/branches/main");
   await mounted(page);

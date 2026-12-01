@@ -292,6 +292,82 @@ class EditTest < OutboxTest::RepoCase
     refute Outbox::Repo.crlf?("a\r\nb\n")
   end
 
+  def extract(sha, to, drop: true, expected: staged)
+    @repo.extract!("main", sha:, to:, expected:, identity: @me, by: "rev", drop:)
+  end
+
+  def test_extracting_a_commit_makes_it_a_branch_of_its_own_and_takes_it_out
+    a, b, c = three
+    old = staged
+    tip, edit = extract(b, "just-b")
+    up = rev(@repo.path, "refs/remotes/upstream/main")
+    assert_equal tip, rev(@repo.path, "refs/heads/just-b")
+    assert_equal up, rev(@repo.path, "just-b~1"), "made again on what the branch forks off"
+    assert_equal ["Add b"], subjects("refs/remotes/upstream/main..refs/heads/just-b")
+    assert_equal "Rev Iewer rev@example.com", git("log", "-1", "--format=%cn %ce", "just-b", chdir: @repo.path).strip
+    assert_equal "Test", git("log", "-1", "--format=%an", "just-b", chdir: @repo.path).strip
+    assert_equal :new, status_of("just-b")
+    assert_equal ["Add c", "Add a"], subjects
+    assert_equal a, rev(@repo.path, "main~1")
+    assert_equal({ a => a, c => staged }, edit.rewritten)
+    rec = @repo.last_edit("main")
+    assert_equal "Moved #{b[0, 7]} “Add b” to a new branch, just-b", rec.description
+    assert_equal old, rec.old
+    assert_nil @repo.last_edit("just-b"), "the new branch has nothing to undo"
+    assert(@repo.comments(old).any? { |cm| cm.description.include?("to a new branch, just-b") })
+    assert_equal c, old
+  end
+
+  def test_extracting_without_taking_it_out_leaves_the_branch
+    a, = three
+    before = staged
+    tip, edit = extract(a, "just-a", drop: false)
+    assert_nil edit
+    assert_equal a, tip, "a commit already on the base is kept as it is"
+    assert_equal before, staged
+    assert_nil @repo.last_edit("main")
+  end
+
+  def test_a_commit_that_needs_the_ones_before_it_is_not_extracted
+    stage_commit("a.txt", "one\n", "Add a")
+    b = stage_commit("a.txt", "two\n", "Change a")
+    before = staged
+    e = assert_raises(Outbox::Repo::Conflict) { extract(b, "change-a") }
+    assert_includes e.message, "cannot stand alone on upstream/main"
+    assert_equal before, staged
+    refute ref_exists?(@repo.path, "refs/heads/change-a")
+  end
+
+  def test_extracting_refuses_a_name_in_use_or_no_name
+    _, b, = three
+    add_upstream_branch("taken")
+    stage_commit("x.txt", "x\n", "On other", branch: "HEAD:refs/heads/other")
+    assert_raises(ArgumentError) { extract(b, "taken") }
+    assert_raises(ArgumentError) { extract(b, "other") }
+    assert_raises(ArgumentError) { extract(b, "main") }
+    assert_raises(ArgumentError) { extract(b, "bad..name") }
+    assert_raises(ArgumentError) { extract(b, "") }
+    assert_raises(Outbox::GitError) { extract(b, "fine", expected: rev(@repo.path, "main~1")) }
+    refute ref_exists?(@repo.path, "refs/heads/fine")
+  end
+
+  def test_the_only_commit_of_a_new_branch_is_copied_not_taken_out
+    git("checkout", "--quiet", "-b", "topic", chdir: @stage)
+    t = commit(@stage, "t.txt", "t\n", "Add t")
+    push(@stage, "topic")
+    e = assert_raises(ArgumentError) { @repo.extract!("topic", sha: t, to: "t2", expected: t, identity: @me, by: "rev") }
+    assert_includes e.message, "nothing left of it"
+    tip, = @repo.extract!("topic", sha: t, to: "t2", expected: t, identity: @me, by: "rev", drop: false)
+    assert_equal t, tip
+  end
+
+  def test_the_only_commit_of_a_branch_upstream_has_can_be_taken_out
+    a = stage_commit("a.txt", "a\n", "Add a")
+    extract(a, "just-a")
+    assert_equal :synced, status_of("main")
+    assert_equal a, rev(@repo.path, "refs/heads/just-a")
+  end
+
   def test_identity
     assert_equal "Jo Doe <jo@example.com>", Outbox::Repo::Identity.for("jo", "Jo Doe <jo@example.com>").to_s
     assert_equal "jo <outbox@localhost>", Outbox::Repo::Identity.for("jo", nil).to_s

@@ -20,6 +20,7 @@
   <% if list && i < stack.commits.size - 1 %><button type="submit" formaction="<%= action.("later") %>" title="Swap it with the commit after it">Move up</button><% end %>
   <% if list && parent %><button type="submit" formaction="<%= action.("earlier") %>" title="Swap it with the commit before it">Move down</button><% end %>
   <% if list || parent %><hr><% end %>
+  <button type="button" data-reword="extract-<%= c.sha %>" title="Make this commit a branch of its own, to be reviewed and approved by itself">Move to a new branch…</button>
   <button type="submit" class="danger" formaction="<%= action.("drop") %>" data-confirm="Drop <%= h c.short[0, 7] %> “<%= h visible(c.subject) %>” from <%= h @branch.name %>?">Drop commit</button>
 </form>
 <form class="reword" method="post" action="<%= action.("reword") %>" data-edit data-reword-form="<%= c.sha %>" hidden>
@@ -32,5 +33,21 @@
     <button type="submit" class="primary">Save message</button>
     <button type="button" data-reword-cancel>Cancel</button>
     <span class="muted hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels<% if i < stack.commits.size - 1 %>. The commits after it are made again on the new one<% end %></span>
+  </div>
+</form>
+<% onto_sha, onto_ref = (@extract_onto ||= @repo.extract_onto(stack)) %>
+<% only = stack.commits.size == 1 && @branch.status == :new %>
+<form class="reword extract" method="post" action="<%= action.("extract") %>" data-edit data-reword-form="extract-<%= c.sha %>" hidden>
+  <input type="hidden" name="expected" value="<%= @branch.staged %>">
+  <label>Move <code><%= h c.short[0, 7] %></code> “<%= hv c.subject %>” to a new branch, made again on <%= onto_ref ? "<b>#{h onto_ref}</b>" : "<code>#{short(onto_sha)}</code>" %>:
+    <input type="text" name="to" value="<%= h branch_slug(c.subject) %>" required spellcheck="false" autocomplete="off" aria-label="New branch name"></label>
+  <% if only %>
+    <p class="muted hint">It is the only commit of <b><%= h @branch.name %></b>, so it stays there too.</p>
+  <% else %>
+    <label class="check"><input type="checkbox" name="drop" value="1" checked> Take it out of <b><%= h @branch.name %></b><% if c.sha != stack.commits.last.sha %>, making the commits after it again<% end %></label>
+  <% end %>
+  <div class="actions">
+    <button type="submit" class="primary">Move to new branch</button>
+    <button type="button" data-reword-cancel>Cancel</button>
   </div>
 </form>

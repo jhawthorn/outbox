@@ -701,6 +701,13 @@ module Outbox
         end
       end
 
+      # A name for a branch holding just this commit, from its subject:
+      # "Fix crash in X" is fix-crash-in-x.
+      def branch_slug(subject)
+        slug = subject.to_s.downcase.gsub(/[^a-z0-9]+/, "-").delete_prefix("-")[0, 50].delete_suffix("-")
+        slug.empty? ? "extracted" : slug
+      end
+
       # Where to go after an edit: the page of what became of the commit
       # the reviewer was on, if they were on one and it is still there.
       def after_edit_url(repo, edit, back)
@@ -1119,6 +1126,19 @@ module Outbox
         status 422
         JSON.generate(error: e.message)
       end
+    end
+
+    # Move one of the branch's own commits to a new branch of its own (to),
+    # made again where the branch forks off its base; with drop, out of
+    # this one too. Goes to the new branch.
+    post "/repos/:name/branches/*/commits/:sha/extract" do
+      repo = Repo.find!(params[:name])
+      branch = repo.branch(params[:splat].first)
+      to = params[:to].to_s.strip
+      repo.extract!(branch, sha: params[:sha], to:, expected: expected_tip!, identity: editor_identity, by: reviewer,
+                            drop: params[:drop] == "1")
+      hub.edited(repo)
+      redirect branch_url(repo, to)
     end
 
     # A commit's menu: reword (with message), squash or fixup into the

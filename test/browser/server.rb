@@ -30,7 +30,7 @@
 #   browse    for browse.spec.js: a README.md with links, an image and
 #             things that must not survive sanitising, docs, an image, a
 #             second staged branch with a slash in its name. Read-only.
-#   edit-diff, edit-new, edit-commit, edit-menu, edit-refused, edit-browse
+#   edit-diff, edit-new, edit-commit, edit-menu, edit-refused, edit-browse, edit-extract
 #             three staged commits on main, for edit.spec.js, one
 #             repository a test.
 #   trunk-rebase, trunk-merge
@@ -159,7 +159,7 @@ def seed(dir)
   # For edit.spec.js, each test a repository of its own: three staged
   # commits on main, each adding a file, the last also adding to the first's,
   # so that it no longer applies without the first.
-  %w[edit-diff edit-new edit-commit edit-menu edit-refused edit-browse].each do |name|
+  %w[edit-diff edit-new edit-commit edit-menu edit-refused edit-browse edit-extract].each do |name|
     upstream, = make_upstream(dir, name, "README" => "hello\n", "lib/app.rb" => "class App\n  def call = :ok\nend\n")
     work = add_repo(dir, name, upstream)
     stage(work, "Add one", "one.txt" => "one\nuno\neins\n")

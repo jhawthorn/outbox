@@ -307,7 +307,15 @@ any push: it waits for review, and nothing reaches upstream until it is approved
 - **Commits, in the list.** Each of the branch's own commits has a menu, in the branch
   page's list and on its own page: Edit message (in place of the message), Squash into
   the commit before it (adding this message to that one's), Fixup into it (keeping only
-  that one's), Move up and down (in the list), Drop.
+  that one's), Move up and down (in the list), Drop, and Move to a new branch.
+- **A commit to a branch of its own.** Move to a new branch asks for a name (offering
+  one made from the subject) and makes the commit again where the branch forks off its
+  nearest base, so it can be reviewed and approved by itself, as a pull request of its
+  own. Unless told to leave it, it is also taken out of the branch, the commits after it
+  made again; both branches move in one `update-ref --stdin` transaction, so a push that
+  lands meanwhile on either refuses the whole thing. A commit that needs the ones before
+  it conflicts there, and nothing changes. Undo on the branch puts the commit back; the
+  new branch stays.
 - **Undo.** While an edit is the branch's last move, its page says what it did, with Undo,
   which puts the tip back.
 
