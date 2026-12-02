@@ -9,14 +9,39 @@ module Outbox
   module GitHub
     URL_RE = %r{\Ahttps://(?:[^@/]+@)?github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?\z}i
 
-    # A link after an approval: what it says, and where it goes.
+    # A link after an approval: what it says, and where it goes. primary:
+    # the thing to do next (opening a pull request), shown as the page's
+    # main button. compare: [owner, name, old, new] for a comparison, so
+    # the next push's can be joined to it (GitHub.join).
     class Link
-      attr_reader :label, :url
+      attr_reader :label, :url, :compare
 
-      def initialize(label, url)
+      def initialize(label, url, primary: false, compare: nil)
         @label = label.freeze
         @url = url.freeze
+        @primary = primary
+        @compare = compare&.map(&:freeze)&.freeze
         freeze
+      end
+
+      def primary? = @primary
+    end
+
+    # A Link to GitHub's page of what changed from old to new in home
+    # ([owner, name]).
+    def self.compare_link(home, old, new)
+      Link.new("Compare #{old[0, 7]}…#{new[0, 7]} on GitHub", "#{base_url(home)}/compare/#{old}...#{new}",
+               compare: [*home, old, new])
+    end
+
+    # The links of a push that followed an earlier one: newer's, with a
+    # comparison that starts where one of earlier's ended widened to start
+    # where that did, so it shows both pushes.
+    def self.join(earlier, newer)
+      newer.map do |link|
+        owner, name, old, new = link.compare
+        before = old && earlier.find { |l| l.compare && l.compare[0, 2] == [owner, name] && l.compare[3] == old }
+        before ? compare_link([owner, name], before.compare[2], new) : link
       end
     end
 
@@ -58,10 +83,10 @@ module Outbox
       if b.staged && pr_base
         remote, _, base = pr_base.partition("/")
         url = pull_request_url(repo.remotes[remote], base, push_url, b.name)
-        links << Link.new("Open a pull request into #{pr_base}", url) if url
+        links << Link.new("Open a pull request into #{pr_base}", url, primary: true) if url
       end
       if b.staged && b.upstream
-        links << Link.new("Compare #{b.upstream[0, 7]}…#{b.staged[0, 7]} on GitHub", "#{base_url(home)}/compare/#{b.upstream}...#{b.staged}")
+        links << compare_link(home, b.upstream, b.staged)
       end
       links
     end
@@ -70,7 +95,7 @@ module Outbox
     # it changed there.
     def self.landed_links(repo, l)
       home = repository(repo.remotes[repo.push_remote]) or return []
-      [Link.new("Compare #{l.old[0, 7]}…#{l.new[0, 7]} on GitHub", "#{base_url(home)}/compare/#{l.old}...#{l.new}")]
+      [compare_link(home, l.old, l.new)]
     end
   end
 end

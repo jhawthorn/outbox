@@ -166,15 +166,28 @@ class HubTest < OutboxTest::RepoCase
     assert_equal :fetch, @hub.status(@repo).last.job
     assert_equal [first], @hub.status(@repo).landed, "a fetch does not replace it"
 
-    stage_commit("b.txt", "b\n", "Another")
-    @hub.approve(@repo, "main")
+    stage_commit("b.txt", "b\n", "Another", branch: "HEAD:refs/heads/topic")
+    @hub.approve(@repo, "topic")
     @hub.approve(@repo, "nope")
     wait_idle
     landed = @hub.status(@repo).landed
-    assert_equal 2, landed.size, "failures are not kept"
+    assert_equal %w[topic main], landed.map(&:branch), "failures are not kept"
     @hub.dismiss(@repo, landed: first.id)
     assert_equal [landed.first], @hub.status(@repo).landed
     refute_nil @hub.status(@repo).last, "dismissing an approval leaves the failure"
+  end
+
+  def test_another_approval_of_a_branch_takes_the_place_of_the_last
+    stage_commit
+    @hub.approve(@repo, "main")
+    wait_idle
+    first = @hub.status(@repo).landed.first
+    stage_commit("b.txt", "b\n", "Another")
+    @hub.approve(@repo, "main")
+    wait_idle
+    landed = @hub.status(@repo).landed
+    assert_equal ["main"], landed.map(&:branch)
+    refute_equal first.id, landed.first.id
   end
 
   def test_jobs_queue_in_order_on_one_actor

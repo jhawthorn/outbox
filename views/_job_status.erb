@@ -29,8 +29,8 @@
     <div class="panel landed" role="status">
       <span class="what"><span class="badge ready">approved</span> <%= h r.message %>, <%= time_ago(r.finished_at) %>.</span>
       <span class="actions">
-        <% r.links.each_with_index do |link, i| %>
-          <a class="button<%= " primary" if i.zero? %>" href="<%= h link.url %>" target="_blank" rel="noopener noreferrer"><%= h link.label %> ↗</a>
+        <% r.links.each do |link| %>
+          <a class="button<%= " primary" if link.primary? %>" href="<%= h link.url %>" target="_blank" rel="noopener noreferrer"><%= h link.label %> ↗</a>
         <% end %>
         <form class="inline" method="post" action="<%= repo_url(@repo) %>/dismiss">
           <input type="hidden" name="back" value="<%= h request.path %>">

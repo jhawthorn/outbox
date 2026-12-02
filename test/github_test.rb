@@ -53,6 +53,29 @@ class GitHubTest < Minitest::Test
   def test_a_branch_that_is_its_own_base_gets_no_pull_request
     links = Outbox::GitHub.approval_links(own, branch("main", :diverged), nil)
     assert_equal ["Compare 1111111…2222222 on GitHub"], links.map(&:label)
+    refute links[0].primary?, "comparing is not the thing to do next"
+  end
+
+  def test_only_a_pull_request_is_primary
+    links = Outbox::GitHub.approval_links(own, branch("topic", :ready), "jhawthorn/main")
+    assert_equal [true, false], links.map(&:primary?)
+  end
+
+  def test_join_widens_a_comparison_to_the_push_before
+    sha3 = "3" * 40
+    earlier = Outbox::GitHub.approval_links(own, branch("main", :ready), nil)
+    newer = Outbox::GitHub.approval_links(own, branch("main", :ready, upstream: SHA2, staged: sha3), nil)
+    joined = Outbox::GitHub.join(earlier, newer)
+    assert_equal ["Compare 1111111…3333333 on GitHub"], joined.map(&:label)
+    assert_equal "https://github.com/jhawthorn/serviette/compare/#{SHA1}...#{sha3}", joined[0].url
+    assert Ractor.shareable?(joined[0]), "sent between ractors as it is"
+  end
+
+  def test_join_leaves_a_comparison_that_does_not_follow_on
+    sha3 = "3" * 40
+    earlier = Outbox::GitHub.approval_links(own, branch("main", :ready), nil)
+    newer = Outbox::GitHub.approval_links(own, branch("main", :diverged, upstream: sha3, staged: SHA1), nil)
+    assert_equal newer, Outbox::GitHub.join(earlier, newer)
   end
 
   def test_a_deleted_branch_gets_none

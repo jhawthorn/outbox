@@ -216,8 +216,11 @@ what was approved, with where to go next when the push remote is on github.com:
 - **Compare**, `<old>...<new>`, what the push changed, for a branch that was upstream
   already, and for a trunk an approval went into.
 
-These are kept, the last five, until dismissed, unlike the quiet "last did X" line,
-which the next fetch replaces. Remotes elsewhere get the same notice without links.
+Only the pull request is the page's green button; Compare is a plain one. These are kept,
+the last five, until dismissed, unlike the quiet "last did X" line, which the next fetch
+replaces. Approving a branch again takes the place of its notice, and when the push
+follows on from the last, Compare covers both. Remotes elsewhere get the same notice
+without links.
 
 ## Review comments
 

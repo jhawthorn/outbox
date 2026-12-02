@@ -1063,6 +1063,22 @@ class AppTest < OutboxTest::RepoCase
     refute_includes @request.get("/repos/demo").body, "panel landed"
   end
 
+  def test_approving_a_branch_twice_compares_both_pushes_in_one_panel
+    git("config", "url.#{@upstream}.insteadOf", "https://github.com/me/demo.git", chdir: @repo.path)
+    git("remote", "set-url", "upstream", "https://github.com/me/demo.git", chdir: @repo.path)
+    before = rev(@upstream, "main")
+    staged = nil
+    2.times do |i|
+      staged = stage_commit("#{i}.txt", "#{i}\n", "Change #{i}")
+      @request.post("/repos/demo/branches/main/approve", params: { expected: staged, expected_upstream: rev(@upstream, "main") })
+      wait_until("approve") { !Outbox.hub.status(@repo).busy? }
+    end
+    assert_equal staged, rev(@upstream, "main")
+    body = @request.get("/repos/demo").body
+    assert_equal 1, body.scan(%(<div class="panel landed")).size
+    assert_includes body, %(<a class="button" href="https://github.com/me/demo/compare/#{before}...#{staged}")
+  end
+
   def test_approve_and_discard_require_expected_sha
     staged = stage_commit
     %w[approve discard].each do |action|

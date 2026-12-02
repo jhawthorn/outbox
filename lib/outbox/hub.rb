@@ -264,8 +264,14 @@ module Outbox
             when :finished
               job, branch, ok, message, links = rest
               now = Time.now
-              result = Result.new(job:, branch:, ok:, message:, finished_at: now, links: links || [], id: @landed_ids += 1)
-              landed = ok && %i[approve merge].include?(job) ? [result, *s.landed].first(LANDED_KEPT) : s.landed
+              links ||= []
+              landing = ok && %i[approve merge].include?(job)
+              # Another approval of the same branch takes the place of the
+              # last one, its comparison widened to cover both pushes.
+              earlier = landing && s.landed.find { |r| r.job == job && r.branch == branch }
+              links = GitHub.join(earlier.links, links) if earlier
+              result = Result.new(job:, branch:, ok:, message:, finished_at: now, links:, id: @landed_ids += 1)
+              landed = landing ? [result, *(s.landed - [earlier])].first(LANDED_KEPT) : s.landed
               # A fetch that worked clears a failed fetch, but leaves another
               # job's failure showing until it is dismissed. Fetching does
               # not undo a failed approval, and most fetches are now ones
